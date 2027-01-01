@@ -1,0 +1,184 @@
+package com.tajuli.scanner
+
+import com.google.gson.Gson
+import com.tajuli.scanner.api.*
+import com.tajuli.scanner.data.*
+import com.tajuli.scanner.engine.*
+import com.tajuli.scanner.model.*
+import com.tajuli.scanner.repository.*
+import com.tajuli.scanner.ui.screens.csv
+import kotlinx.coroutines.*
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.IOException
+
+class ScannerTest {
+    private val address = "0x" + "ab".repeat(20)
+    private val chain = Chain("ETH", address, false, false, false)
+    private val asset = Currency("TEST", false, "Example", false, false, false, listOf(chain))
+    private val market = Market("TEST_USDT", "TEST", "USDT", "tradable")
+    private val ticker = Ticker("TEST_USDT", "2", "2.1", "1.9", quoteVolume = "0")
+    private val candidate = Candidate(Network.ETH, address, asset, chain, market, ticker, 0.0, 2.0)
+    private val pool = DexPair("ethereum", "dex", pairAddress = "pool123",
+        baseToken = Token(address, symbol = "TEST"), priceUsd = "3",
+        liquidity = Liquidity(100000.0), volume = Volume(50000.0))
+    private val coin = CoinMapper.map(candidate, listOf(pool), 1000L)!!
+
+    private class Gate(val coins: List<Currency>, val markets: List<Market>, val quotes: List<Ticker>) : GateApi {
+        var calls = 0
+        override suspend fun getCurrencies() = coins.also { calls++ }
+        override suspend fun getMarkets() = markets
+        override suspend fun getTickers() = quotes
+    }
+    private val gate = Gate(listOf(asset), listOf(market), listOf(ticker))
+    private fun scanner(g: Gate = gate, block: suspend (String, String) -> List<DexPair> = { _, _ -> listOf(pool) }) =
+        ScannerEngine(ScannerRepository(g, object : DexApi {
+            override suspend fun pools(chain: String, addresses: String) = block(chain, addresses)
+        }))
+
+    @Test fun requiresCorrectBaseAndNetwork() {
+        val wrong = pool.copy(baseToken = Token("0x" + "cd".repeat(20)), quoteToken = Token(address))
+        assertNull(CoinMapper.map(candidate, listOf(wrong, pool.copy(chainId = "base")), 1))
+        assertNull(CoinMapper.map(candidate, listOf(pool.copy(pairAddress = "../malicious")), 1))
+        assertEquals("pool123", CoinMapper.map(candidate,
+            listOf(pool, wrong, pool.copy(pairAddress = "other", liquidity = Liquidity(5.0))), 1)?.pairAddress)
+    }
+
+    @Test fun checksNetworksAndSolanaCase() {
+        assertEquals(Network.entries, listOf("ETH","BSC","BASEEVM","SOL","ARBEVM","MATIC","OPETH","AVAX_C")
+            .map { Network.fromGate(it) })
+        assertNotEquals(Network.SOL.normalize("A".repeat(44)), Network.SOL.normalize("a".repeat(44)))
+        assertNull(Network.ETH.normalize("0x" + "0".repeat(40)))
+        assertEquals(address, Network.ETH.normalize(address.uppercase()))
+    }
+
+    @Test fun signedGapAndRoute() {
+        assertEquals(50.0, coin.gapPercent, 0.001)
+        val low = CoinMapper.map(candidate.copy(chain = chain.copy(depositDisabled = true)),
+            listOf(pool.copy(priceUsd = "1")), 0)!!
+        assertEquals(-50.0, low.gapPercent, 0.001)
+        assertEquals(Transfer.BLOCKED, low.transfer)
+        assertEquals(Risk.HIGH, low.riskLevel)
+        val costs = Costs(100.0, 0.5, 1.0, 1.0)
+        assertNull(OpportunityCalculator.estimate(low, costs))
+        assertEquals((3 / 2.1 - 1) * 100 - 2.5, OpportunityCalculator.estimate(coin, costs)!!, 0.001)
+    }
+
+    @Test fun rejectsBadPricesAndDoesNotInventLiquidity() {
+        for (bad in listOf(null, "-1", "0", "NaN", "Infinity", "bad"))
+            assertNull(CoinMapper.map(candidate, listOf(pool.copy(priceUsd = bad)), 0))
+        val missing = CoinMapper.map(candidate, listOf(pool.copy(liquidity = null, volume = null)), 0)!!
+        assertNull(missing.ratio)
+        assertTrue(missing.risk in 60..100)
+        assertTrue(missing.score in 0..100)
+        assertTrue(Filters(liquidity = 0.0).apply(listOf(missing)).isEmpty())
+    }
+
+    @Test fun filtersComposeWithSorting() {
+        val low = coin.copy(symbol = "AAA", contractAddress = "b", gapPercent = -10.0,
+            score = 5, dexVolume24h = null, gateVolume = 17.0)
+        val rows = listOf(low, coin)
+        for (term in listOf("test/usdt", "ETH", "dex", address, "example"))
+            assertEquals(listOf(coin), Filters(search = term, chain = Network.ETH, dex = "DEX",
+                minimum = 1.0, maximum = 50.0, liquidity = 1.0, volume = 50.0, score = 6,
+                risk = coin.riskLevel).apply(rows))
+        assertEquals(low, Filters(order = Order.LOW).apply(rows).first())
+        assertEquals(coin, Filters(order = Order.GAP).apply(rows).first())
+        assertEquals(coin, Filters(order = Order.DEX).apply(rows).first())
+        assertEquals(low, Filters(order = Order.GATE).apply(rows).first())
+        assertEquals(low, Filters(order = Order.NAME).apply(rows).first())
+        assertEquals(listOf(low), Filters(maximum = 0.0).apply(rows))
+    }
+
+    @Test fun watchlistOverridesCapAndCacheReusesMetadata() = runBlocking {
+        val g = Gate(listOf(asset), listOf(market), listOf(ticker.copy(quoteVolume = "2000")))
+        val engine = scanner(g)
+        assertTrue(engine.scan(0.0).coins.isEmpty())
+        val saved = engine.scan(0.0, setOf(coin.key)).coins.single()
+        assertEquals(coin.key, saved.key)
+        assertEquals(1, g.calls)
+        assertEquals(saved, Gson().fromJson(Gson().toJson(saved), ScannerCoin::class.java))
+    }
+
+    @Test fun missingVolumeExcludedAndZeroIncluded() = runBlocking {
+        val g = Gate(listOf(asset), listOf(market), listOf(ticker.copy(quoteVolume = null)))
+        assertTrue(runCatching { scanner(g).scan(0.0) }.exceptionOrNull() is IOException)
+        assertEquals(0.0, scanner().scan(0.0).coins.single().gateVolume, 0.0)
+    }
+
+    @Test fun deduplicatesAndRejectsAmbiguousListings() = runBlocking {
+        val g = Gate(listOf(asset.copy(chains = listOf(chain, chain))), listOf(market), listOf(ticker))
+        assertEquals(1, scanner(g).scan(1.0).coins.size)
+        val other = Gate(listOf(asset, asset.copy(currency = "OTHER")),
+            listOf(market, market.copy(id = "OTHER_USDT", base = "OTHER")),
+            listOf(ticker, ticker.copy(currencyPair = "OTHER_USDT", quoteVolume = "5000")))
+        val result = scanner(other).scan(1.0)
+        assertEquals(1, result.ambiguous)
+        assertTrue(result.coins.isEmpty())
+    }
+
+    @Test fun partialFailureIsVisible() = runBlocking {
+        val g = Gate(listOf(asset.copy(chains = listOf(chain, chain.copy(name = "BASEEVM")))),
+            listOf(market), listOf(ticker))
+        val scan = scanner(g) { network, _ -> if (network == "base") error("bad data") else listOf(pool) }.scan(0.0)
+        assertEquals(1, scan.failed)
+        assertEquals(1, scan.coins.size)
+    }
+
+    @Test fun cancellationReleasesScanLock() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        var calls = 0
+        val engine = scanner { _, _ ->
+            if (calls++ == 0) { started.complete(Unit); awaitCancellation() }
+            listOf(pool)
+        }
+        val job = launch { engine.scan(0.0) }
+        withTimeout(5000) { started.await(); job.cancelAndJoin() }
+        assertEquals(1, engine.scan(0.0).coins.size)
+    }
+
+    @Test fun actualHttpPathRetryAndRateLimit() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val api = RetrofitClient.retrofit(server.url("/").toString()).create(DexApi::class.java)
+            val repo = ScannerRepository(gate, api)
+            server.enqueue(MockResponse().setResponseCode(503))
+            server.enqueue(MockResponse().setBody(Gson().toJson(listOf(pool))))
+            assertEquals(pool, repo.pools(Network.ETH, listOf(address)).single())
+            assertEquals("/tokens/v1/ethereum/$address", server.takeRequest().path)
+            server.enqueue(MockResponse().setResponseCode(429).addHeader("Retry-After", "30"))
+            repeat(2) { assertTrue(runCatching { repo.pools(Network.ETH, listOf(address)) }.exceptionOrNull() is RateLimited) }
+            assertEquals(3, server.requestCount)
+        }
+    }
+
+    @Test fun malformedAndEmptyBodiesFail() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val api = RetrofitClient.retrofit(server.url("/").toString()).create(GateApi::class.java)
+            for (body in listOf("", "{", "null", "[]")) {
+                server.enqueue(MockResponse().setBody(body))
+                assertTrue(runCatching { ScannerRepository(api).tickers() }.isFailure)
+            }
+        }
+    }
+
+    @Test fun alertsUseCrossingsCooldownAndSamePool() {
+        val settings = Settings(gap = 20.0, score = null, liquidityChange = 20.0, spike = 2.0)
+        val old = coin.copy(dexLiquidity = 5.0, dexVolume24h = 50.0)
+        val first = decide(settings, coin, old, null)
+        assertTrue(first.message!!.contains("volume"))
+        assertTrue(first.message.contains("liquidity"))
+        assertNull(decide(settings, coin, old, first.state).message)
+        val reset = decide(settings, coin.copy(gapPercent = 0.0), null, first.state)
+        assertNull(decide(settings, coin, old, reset.state).message)
+        val later = decide(settings, coin.copy(observed = 905000L), old.copy(pairAddress = "new"), reset.state)
+        assertFalse(later.message!!.contains("volume"))
+    }
+
+    @Test fun csvEscapesFormulas() {
+        assertTrue(csv(listOf(coin.copy(dexName = "=SUM(1,2)"))).contains("\"'=SUM(1,2)\""))
+    }
+}
