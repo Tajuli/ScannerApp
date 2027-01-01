@@ -1,0 +1,162 @@
+package com.tajuli.scanner.ui.screens
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.tajuli.scanner.data.*
+import com.tajuli.scanner.engine.Costs
+import com.tajuli.scanner.model.*
+
+@Composable
+fun <T> Choice(value: T, options: List<T>, title: (T) -> String, select: (T) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        TextButton({ expanded = true }) {
+            Text(title(value))
+            Icon(Icons.Default.ArrowDropDown, null)
+        }
+        DropdownMenu(expanded, { expanded = false }) {
+            options.forEach { item ->
+                DropdownMenuItem({ Text(title(item)) }, { expanded = false; select(item) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun Toggle(label: String, value: Boolean, set: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Switch(value, set)
+    }
+}
+
+private class Fields {
+    val values = mutableStateMapOf<String, String>()
+    val errors = mutableStateMapOf<String, Boolean>()
+
+    @Composable
+    fun number(label: String, initial: Number?, min: Double = 0.0, max: Double = 1e15,
+               required: Boolean = false, integer: Boolean = false): Double? {
+        val text = values[label] ?: initial?.toString().orEmpty()
+        val parsed = text.toDoubleOrNull()?.takeIf { it in min..max && (!integer || it % 1 == 0.0) }
+        val invalid = parsed == null && (required || text.isNotBlank())
+        SideEffect { errors[label] = invalid }
+        OutlinedTextField(text, { values[label] = it.trim().take(24) }, Modifier.fillMaxWidth(),
+            label = { Text(label) }, singleLine = true, isError = invalid)
+        return parsed
+    }
+}
+
+@Composable
+fun FilterDialog(initial: Filters, dismiss: () -> Unit, apply: (Filters) -> Unit) {
+    var draft by remember { mutableStateOf(initial) }
+    val fields = remember { Fields() }
+    AlertDialog(onDismissRequest = dismiss, title = { Text("Filter markets") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Choice(draft.chain, listOf(null) + Network.entries, { it?.title ?: "All chains" }) {
+                draft = draft.copy(chain = it)
+            }
+            Choice(draft.risk, listOf(null) + Risk.entries, { it?.name ?: "All risk levels" }) {
+                draft = draft.copy(risk = it)
+            }
+            OutlinedTextField(draft.dex, { draft = draft.copy(dex = it) }, Modifier.fillMaxWidth(),
+                singleLine = true, label = { Text("DEX name") })
+            val min = fields.number("Minimum signed gap %", initial.minimum, -100.0)
+            val max = fields.number("Maximum signed gap %", initial.maximum, -100.0)
+            val depth = fields.number("Minimum liquidity USD", initial.liquidity)
+            val gate = fields.number("Minimum Gate volume USDT", initial.gateMin)
+            val volume = fields.number("Minimum DEX volume USD", initial.volume)
+            val score = fields.number("Minimum score 0–100", initial.score, max = 100.0, integer = true)
+            SideEffect {
+                draft = draft.copy(minimum = min, maximum = max, liquidity = depth, gateMin = gate,
+                    volume = volume, score = score?.toInt() ?: 0)
+            }
+            if (min != null && max != null && min > max) Text("Minimum exceeds maximum")
+        }
+    }, confirmButton = {
+        Button({ apply(draft) }, enabled = fields.errors.values.none { it } &&
+            (draft.minimum ?: -100.0) <= (draft.maximum ?: Double.MAX_VALUE)) { Text("Apply") }
+    }, dismissButton = {
+        TextButton({ apply(Filters(initial.search, initial.order)) }) { Text("Reset") }
+    })
+}
+
+@Composable
+fun SettingsPanel(initial: Settings, save: (Settings) -> Unit) {
+    val context = LocalContext.current
+    val fields = remember { Fields() }
+    var draft by remember { mutableStateOf(initial) }
+    var saved by remember { mutableStateOf(false) }
+    var allowed by remember { mutableStateOf(AlertWorker.allowed(context)) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        allowed = AlertWorker.allowed(context)
+    }
+    Column(Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Markets", style = MaterialTheme.typography.titleMedium)
+        Text("Gate spot · USDT only. Set the cap to 0 for zero volume. Saved markets refresh independently.")
+        val cap = fields.number("Maximum Gate 24h volume", initial.maxVolume, required = true)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Choice(draft.seconds, listOf(0, 15, 30, 60, 300), { when (it) {
+                0 -> "Auto off"
+                60 -> "Every minute"
+                300 -> "Every 5 minutes"
+                else -> "Every ${it}s"
+            } }) { draft = draft.copy(seconds = it) }
+            Choice(draft.theme, listOf("System", "Light", "Dark"), { "Theme · $it" }) {
+                draft = draft.copy(theme = it)
+            }
+        }
+        HorizontalDivider()
+        Toggle("Market alerts", draft.alerts) { on ->
+            draft = draft.copy(alerts = on)
+            if (on && !allowed && Build.VERSION.SDK_INT >= 33)
+                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (draft.alerts && !allowed) Text("Notifications are off. Enable them in Android settings.",
+            color = MaterialTheme.colorScheme.error)
+        Toggle("Watchlist only", draft.watchedOnly) { draft = draft.copy(watchedOnly = it) }
+        Toggle("Check in background", draft.background) { draft = draft.copy(background = it) }
+        Text("Background alerts require notifications. Android schedules checks at least 15 minutes apart and may delay them.",
+            style = MaterialTheme.typography.bodySmall)
+        Text("Leave a rule blank to disable it. Changes compare the same pool across observations.",
+            style = MaterialTheme.typography.bodySmall)
+        val gap = fields.number("Absolute gap %", initial.gap, min = 0.01)
+        val score = fields.number("Score 1–100", initial.score, 1.0, 100.0, integer = true)
+        val change = fields.number("Liquidity change %", initial.liquidityChange, min = 0.01)
+        val spike = fields.number("DEX 24h volume multiple (>1)", initial.spike, min = 1.000001)
+        HorizontalDivider()
+        Text("Spread assumptions", style = MaterialTheme.typography.titleMedium)
+        Text("Supply all four values to estimate a spread, or leave all blank. Use your own fee and slippage estimates.",
+            style = MaterialTheme.typography.bodySmall)
+        val size = fields.number("Trade size USD", initial.costs?.size, min = 0.01)
+        val fee = fields.number("Total trading fees %", initial.costs?.feesPercent, max = 100.0)
+        val slip = fields.number("Total slippage %", initial.costs?.slippagePercent, max = 100.0)
+        val network = fields.number("Withdrawal + network USD", initial.costs?.networkUsd)
+        val costs = if (size != null && fee != null && slip != null && network != null)
+            Costs(size, fee, slip, network) else null
+        val valid = cap != null && fields.errors.values.none { it } &&
+            (costs != null || listOfNotNull(size, fee, slip, network).isEmpty()) &&
+            (!draft.alerts || listOfNotNull(gap, score, change, spike).isNotEmpty())
+        val result = draft.copy(maxVolume = cap ?: initial.maxVolume, gap = gap, score = score?.toInt(),
+            liquidityChange = change, spike = spike, costs = costs)
+        if (!valid) Text("Check the values, active rules and spread fields.", color = MaterialTheme.colorScheme.error)
+        Button({ save(result); saved = true }, Modifier.fillMaxWidth(), enabled = valid) {
+            Text(if (saved && result == initial) "Saved" else "Save settings")
+        }
+        Spacer(Modifier.height(18.dp))
+    }
+}
