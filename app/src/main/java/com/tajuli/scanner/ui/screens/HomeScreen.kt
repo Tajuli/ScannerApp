@@ -165,7 +165,7 @@ private fun Markets(vm: HomeViewModel, keys: Set<String>, watch: Boolean, settin
             }
             items(result.rows, key = { it.key }) { c ->
                 CoinCard(c, c.key in keys, c.observed != scan?.updated || error != null,
-                    { vm.toggle(c) }, { open(c) })
+                    onToggle = { vm.toggle(c) }, open = { open(c) })
             }
         }
     }
