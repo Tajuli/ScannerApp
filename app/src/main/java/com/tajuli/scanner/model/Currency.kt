@@ -5,7 +5,9 @@ import com.google.gson.annotations.SerializedName
 data class Currency(
 
     @SerializedName("currency")
-    val currency: String,
+    val currency: String? = null,
+
+    @SerializedName("trade_disabled") val tradeDisabled: Boolean? = null,
 
     @SerializedName("name")
     val name: String? = null,
@@ -20,17 +22,18 @@ data class Currency(
     val depositDisabled: Boolean? = null,
 
     @SerializedName("chains")
-    val chains: List<Chain> = emptyList()
+    val chains: List<Chain?>? = null
 
 )
 
 data class Chain(
 
     @SerializedName("name")
-    val name: String,
+    val name: String? = null,
 
     @SerializedName("addr")
     val contractAddress: String? = null,
+    @SerializedName("withdraw_delayed") val delayed: Boolean? = null,
 
     @SerializedName("withdraw_disabled")
     val withdrawDisabled: Boolean? = null,

@@ -1,62 +1,103 @@
 package com.tajuli.scanner.model
 
-data class ScannerCoin(
+import com.google.gson.annotations.SerializedName
+import kotlin.math.abs
 
-    // Basic
-    val symbol: String,
-    val pair: String,
+data class Market(
+    val id: String? = null,
+    val base: String? = null,
+    val quote: String? = null,
+    @SerializedName("trade_status") val status: String? = null,
+    @SerializedName("buy_start") val listed: Long? = null,
+    @SerializedName("st_tag") val special: Boolean? = null
+)
 
-    // Gate.io
-    val gatePrice: Double,
-    val gateVolume: Double,
-
-    // Contract
-    val contractAddress: String?,
-    val chain: String?,
-
-    // DEX
-    val dexPrice: Double,
-    val dexLiquidity: Double,
-    val dexVolume24h: Double,
-
-    // Difference
-    val gapPercent: Double,
-
-    // Optional info
-    val dexName: String?,
-    val pairAddress: String?,
-    val url: String?,
-
-    // Ranking
-    val score: Int = 0
-
+enum class Network(
+    val slug: String, val title: String, val icon: String, val explorer: String, vararg val codes: String
 ) {
+    ETH("ethereum", "Ethereum", "Ξ", "etherscan.io", "ETH", "ERC20"),
+    BNB("bsc", "BNB Smart Chain", "B", "bscscan.com", "BSC", "BEP20"),
+    BASE("base", "Base", "Ba", "basescan.org", "BASEEVM", "BASE"),
+    SOL("solana", "Solana", "≋", "solscan.io", "SOL", "SOLANA"),
+    ARB("arbitrum", "Arbitrum", "Ar", "arbiscan.io", "ARBEVM", "ARBITRUM"),
+    POL("polygon", "Polygon", "P", "polygonscan.com", "MATIC", "POLYGON"),
+    OP("optimism", "Optimism", "OP", "optimistic.etherscan.io", "OPETH", "OPTIMISM"),
+    AVAX("avalanche", "Avalanche", "A", "snowtrace.io", "AVAX_C", "AVAXC");
 
-    /**
-     * Opportunity
-     */
-    val isOpportunity: Boolean
-        get() =
-            gapPercent >= 20 &&
-            dexLiquidity >= 50_000 &&
-            gateVolume <= 1_000
+    fun normalize(value: String?): String? {
+        val address = value?.trim() ?: return null
+        return if (this == SOL) address.takeIf { solana.matches(it) }
+        else address.lowercase().takeIf { evm.matches(it) && it.drop(2).any { c -> c != '0' } }
+    }
 
-    /**
-     * Pretty Text
-     */
-    val gapText: String
-        get() = String.format("%.2f%%", gapPercent)
+    companion object {
+        private val evm = Regex("0x[0-9a-f]{40}")
+        private val solana = Regex("[1-9A-HJ-NP-Za-km-z]{32,44}")
+        fun fromGate(code: String?) = entries.find { code?.uppercase() in it.codes }
+    }
+}
 
-    val gatePriceText: String
-        get() = "$%.8f".format(gatePrice)
+enum class Risk { LOWER, ELEVATED, HIGH }
+enum class Transfer { OPEN, BLOCKED, UNKNOWN }
 
-    val dexPriceText: String
-        get() = "$%.8f".format(dexPrice)
+data class ScannerCoin(
+    val symbol: String, val name: String, val pair: String, val chain: Network,
+    val contractAddress: String, val pairAddress: String, val dexName: String,
+    val gatePrice: Double, val gateVolume: Double, val gateChange: Double?,
+    val bid: Double?, val ask: Double?, val dexPrice: Double, val dexLiquidity: Double?,
+    val dexVolume24h: Double?, val dexChange: Double?, val gapPercent: Double,
+    val score: Int, val risk: Int, val warnings: List<String>, val transfer: Transfer,
+    val listed: Long?, val observed: Long
+) {
+    val key get() = "${chain.slug}:$contractAddress"
+    val riskLevel get() = when {
+        risk >= 60 -> Risk.HIGH
+        risk >= 30 -> Risk.ELEVATED
+        else -> Risk.LOWER
+    }
+    val labels get() = buildList {
+        if (riskLevel == Risk.HIGH) add("HIGH RISK")
+        if (abs(gapPercent) >= 20) add("HIGH GAP")
+        add(if (score >= 70 && riskLevel != Risk.HIGH && transfer == Transfer.OPEN) "HOT" else "WATCH")
+    }
+    val ratio get() = dexVolume24h?.takeIf { it > 0 }?.let { dexLiquidity?.div(it) }?.takeIf { it.isFinite() }
+    val dexUrl get() = "https://dexscreener.com/${chain.slug}/$pairAddress"
+    val explorerUrl get() = "https://${chain.explorer}/token/$contractAddress"
+    val gateUrl get() = "https://www.gate.com/trade/$pair"
+}
 
-    val liquidityText: String
-        get() = "$%,.0f".format(dexLiquidity)
+enum class Order(val title: String) {
+    SCORE("Top score"), GAP("Highest gap"), LOW("Lowest gap"), LIQUIDITY("Liquidity"),
+    GATE("Gate volume"), DEX("DEX volume"), NAME("A to Z"), LISTED("Newest listing")
+}
 
-    val volumeText: String
-        get() = "$%,.0f".format(dexVolume24h)
-
+data class Filters(
+    val search: String = "", val order: Order = Order.SCORE, val chain: Network? = null,
+    val dex: String = "", val minimum: Double? = null, val maximum: Double? = null,
+    val liquidity: Double? = null, val volume: Double? = null, val score: Int = 0,
+    val risk: Risk? = null, val gateMin: Double? = null
+) {
+    fun apply(coins: List<ScannerCoin>): List<ScannerCoin> {
+        val query = search.trim().replace('/', '_')
+        val comparator = when (order) {
+            Order.SCORE -> compareByDescending<ScannerCoin> { it.score }
+            Order.GAP -> compareByDescending { it.gapPercent }
+            Order.LOW -> compareBy { it.gapPercent }
+            Order.LIQUIDITY -> compareByDescending { it.dexLiquidity }
+            Order.GATE -> compareByDescending { it.gateVolume }
+            Order.DEX -> compareByDescending { it.dexVolume24h }
+            Order.NAME -> compareBy { it.symbol }
+            Order.LISTED -> compareByDescending { it.listed }
+        }
+        return coins.filter { c ->
+            (chain == null || c.chain == chain) && (risk == null || risk == c.riskLevel) &&
+                c.dexName.contains(dex.trim(), true) && c.score >= score &&
+                (minimum == null || c.gapPercent >= minimum) && (maximum == null || c.gapPercent <= maximum) &&
+                (liquidity == null || (c.dexLiquidity ?: -1.0) >= liquidity) &&
+                (volume == null || (c.dexVolume24h ?: -1.0) >= volume) &&
+                (gateMin == null || c.gateVolume >= gateMin) &&
+                (query.isEmpty() || listOf(c.pair, c.name, c.chain.slug, c.chain.title, c.dexName,
+                    c.contractAddress, c.pairAddress).any { it.contains(query, true) })
+        }.sortedWith(comparator.thenBy { it.key })
+    }
 }

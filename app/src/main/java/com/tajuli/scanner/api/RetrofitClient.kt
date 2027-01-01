@@ -1,64 +1,27 @@
 package com.tajuli.scanner.api
 
 import com.google.gson.GsonBuilder
-import com.tajuli.scanner.utils.Constants
+import com.google.gson.Strictness
 import okhttp3.OkHttpClient
-import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
 
 object RetrofitClient {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .callTimeout(25, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .retryOnConnectionFailure(false)
+        .build()
 
-    private val gson = GsonBuilder()
-        .setLenient()
-        .create()
+    fun retrofit(url: String): Retrofit = Retrofit.Builder()
+        .baseUrl(url).client(client)
+        .addConverterFactory(GsonConverterFactory.create(
+            GsonBuilder().setStrictness(Strictness.STRICT).create()
+        )).build()
 
-    private val logging = HttpLoggingInterceptor().apply {
-        level = HttpLoggingInterceptor.Level.BASIC
-    }
-
-    private val client by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(
-                Constants.CONNECT_TIMEOUT,
-                TimeUnit.SECONDS
-            )
-            .readTimeout(
-                Constants.READ_TIMEOUT,
-                TimeUnit.SECONDS
-            )
-            .writeTimeout(
-                Constants.WRITE_TIMEOUT,
-                TimeUnit.SECONDS
-            )
-            .addInterceptor(logging)
-            .retryOnConnectionFailure(true)
-            .build()
-    }
-
-    private fun retrofit(
-        baseUrl: String
-    ): Retrofit {
-
-        return Retrofit.Builder()
-            .baseUrl(baseUrl)
-            .client(client)
-            .addConverterFactory(
-                GsonConverterFactory.create(gson)
-            )
-            .build()
-
-    }
-
-    val gateApi: GateApi by lazy {
-        retrofit(Constants.GATE_BASE_URL)
-            .create(GateApi::class.java)
-    }
-
-    val dexApi: DexApi by lazy {
-        retrofit(Constants.DEX_BASE_URL)
-            .create(DexApi::class.java)
-    }
-
+    val gateApi by lazy { retrofit("https://api.gateio.ws/api/v4/").create(GateApi::class.java) }
+    val dexApi by lazy { retrofit("https://api.dexscreener.com/").create(DexApi::class.java) }
 }

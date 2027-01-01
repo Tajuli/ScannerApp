@@ -27,6 +27,7 @@ data class DexPair(
 
     @SerializedName("priceUsd")
     val priceUsd: String? = null,
+    val priceChange: PriceChange? = null,
 
     @SerializedName("liquidity")
     val liquidity: Liquidity? = null,

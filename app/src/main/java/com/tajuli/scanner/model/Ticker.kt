@@ -5,10 +5,10 @@ import com.google.gson.annotations.SerializedName
 data class Ticker(
 
     @SerializedName("currency_pair")
-    val currencyPair: String,
+    val currencyPair: String? = null,
 
     @SerializedName("last")
-    val lastPrice: String,
+    val lastPrice: String? = null,
 
     @SerializedName("lowest_ask")
     val lowestAsk: String? = null,
