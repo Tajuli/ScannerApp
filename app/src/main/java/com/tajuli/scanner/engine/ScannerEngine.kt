@@ -17,8 +17,11 @@ class ScannerEngine(private val repository: ScannerRepository) {
     private val gatePair = Regex("[A-Za-z0-9.-]{1,48}_USDT")
     private val mutex = Mutex()
 
-    suspend fun scan(maxGateVolume: Double, watched: Set<String> = emptySet(),
+    suspend fun scan(maxGateVolume: Double? = null, watched: Set<String> = emptySet(),
+                     minGateVolume: Double? = null,
                      progress: (Progress) -> Unit = {}): Scan = mutex.withLock {
+        val limits = VolumeRange(minGateVolume, maxGateVolume)
+        require(limits.valid) { "Invalid Gate volume range" }
         withContext(Dispatchers.IO) {
             val metadata = async { repository.metadata() }
             val tickers = repository.tickers().associateBy { it.currencyPair }
@@ -45,7 +48,7 @@ class ScannerEngine(private val repository: ScannerRepository) {
             if (scanned == 0) throw IOException("Gate returned no comparable markets")
             val groups = candidates.groupBy { it.key }
             val unique = groups.values.filter { group -> group.all { it.market.id == group.first().market.id } }
-            val selected = unique.map { it.first() }.filter { it.volume <= maxGateVolume || it.key in watched }
+            val selected = unique.map { it.first() }.filter { limits.accepts(it.volume) || it.key in watched }
             val batches = selected.sortedByDescending { it.key in watched }.groupBy { it.network }
                 .values.flatMap { it.chunked(30) }
             val results = mutableListOf<ScannerCoin>()

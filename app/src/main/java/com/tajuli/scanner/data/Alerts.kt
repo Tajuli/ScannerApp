@@ -2,14 +2,18 @@ package com.tajuli.scanner.data
 
 import com.tajuli.scanner.engine.Costs
 import com.tajuli.scanner.model.ScannerCoin
+import com.tajuli.scanner.model.VolumeRange
 import kotlin.math.abs
 
 data class Settings(
-    val maxVolume: Double = 1000.0, val seconds: Int = 0, val theme: String = "System",
+    val minVolume: Double? = null, val maxVolume: Double? = null,
+    val seconds: Int = 0, val theme: String = "System",
     val alerts: Boolean = false, val watchedOnly: Boolean = true, val background: Boolean = false,
     val gap: Double? = 20.0, val score: Int? = 70, val liquidityChange: Double? = null,
     val spike: Double? = null, val costs: Costs? = null
-)
+) {
+    val gateRange get() = VolumeRange(minVolume, maxVolume)
+}
 
 data class Decision(val state: AlertState, val message: String?)
 

@@ -71,14 +71,32 @@ enum class Order(val title: String) {
     GATE("Gate volume"), DEX("DEX volume"), NAME("A to Z"), LISTED("Newest listing")
 }
 
+data class VolumeRange(val min: Double? = null, val max: Double? = null) {
+    val valid get() = (min == null || min.isFinite() && min >= 0) &&
+        (max == null || max.isFinite() && max >= 0) &&
+        (min == null || max == null || min <= max)
+
+    fun accepts(value: Double?): Boolean {
+        if (value == null) return min == null && max == null
+        return value.isFinite() && value >= 0 &&
+            (min == null || value >= min) && (max == null || value <= max)
+    }
+}
+
 data class Filters(
     val search: String = "", val order: Order = Order.SCORE, val chain: Network? = null,
     val dex: String = "", val minimum: Double? = null, val maximum: Double? = null,
     val liquidity: Double? = null, val volume: Double? = null, val score: Int = 0,
-    val risk: Risk? = null, val gateMin: Double? = null
+    val risk: Risk? = null, val gateMin: Double? = null, val gateMax: Double? = null,
+    val dexMax: Double? = null
 ) {
+    val gateRange get() = VolumeRange(gateMin, gateMax)
+    val dexRange get() = VolumeRange(volume, dexMax)
+
     fun apply(coins: List<ScannerCoin>): List<ScannerCoin> {
         val query = search.trim().replace('/', '_')
+        val gateLimits = gateRange
+        val dexLimits = dexRange
         val comparator = when (order) {
             Order.SCORE -> compareByDescending<ScannerCoin> { it.score }
             Order.GAP -> compareByDescending { it.gapPercent }
@@ -94,8 +112,7 @@ data class Filters(
                 c.dexName.contains(dex.trim(), true) && c.score >= score &&
                 (minimum == null || c.gapPercent >= minimum) && (maximum == null || c.gapPercent <= maximum) &&
                 (liquidity == null || (c.dexLiquidity ?: -1.0) >= liquidity) &&
-                (volume == null || (c.dexVolume24h ?: -1.0) >= volume) &&
-                (gateMin == null || c.gateVolume >= gateMin) &&
+                gateLimits.accepts(c.gateVolume) && dexLimits.accepts(c.dexVolume24h) &&
                 (query.isEmpty() || listOf(c.pair, c.name, c.chain.slug, c.chain.title, c.dexName,
                     c.contractAddress, c.pairAddress).any { it.contains(query, true) })
         }.sortedWith(comparator.thenBy { it.key })

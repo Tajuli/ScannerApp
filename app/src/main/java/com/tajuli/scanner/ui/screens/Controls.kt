@@ -49,10 +49,10 @@ private class Fields {
 
     @Composable
     fun number(label: String, initial: Number?, min: Double = 0.0, max: Double = 1e15,
-               required: Boolean = false, integer: Boolean = false): Double? {
+               integer: Boolean = false): Double? {
         val text = values[label] ?: initial?.toString().orEmpty()
         val parsed = text.toDoubleOrNull()?.takeIf { it in min..max && (!integer || it % 1 == 0.0) }
-        val invalid = parsed == null && (required || text.isNotBlank())
+        val invalid = parsed == null && text.isNotBlank()
         SideEffect { errors[label] = invalid }
         OutlinedTextField(text, { values[label] = it.trim().take(24) }, Modifier.fillMaxWidth(),
             label = { Text(label) }, singleLine = true, isError = invalid)
@@ -77,17 +77,23 @@ fun FilterDialog(initial: Filters, dismiss: () -> Unit, apply: (Filters) -> Unit
             val min = fields.number("Minimum signed gap %", initial.minimum, -100.0)
             val max = fields.number("Maximum signed gap %", initial.maximum, -100.0)
             val depth = fields.number("Minimum liquidity USD", initial.liquidity)
-            val gate = fields.number("Minimum Gate volume USDT", initial.gateMin)
-            val volume = fields.number("Minimum DEX volume USD", initial.volume)
+            Text("24h volume · blank means no limit", style = MaterialTheme.typography.labelMedium)
+            val gate = fields.number("Min CEX · USDT", initial.gateMin)
+            val gateMax = fields.number("Max CEX · USDT", initial.gateMax)
+            if (!VolumeRange(gate, gateMax).valid) Text("CEX minimum exceeds maximum")
+            val volume = fields.number("Min DEX · USD", initial.volume)
+            val dexMax = fields.number("Max DEX · USD", initial.dexMax)
+            if (!VolumeRange(volume, dexMax).valid) Text("DEX minimum exceeds maximum")
             val score = fields.number("Minimum score 0–100", initial.score, max = 100.0, integer = true)
             SideEffect {
                 draft = draft.copy(minimum = min, maximum = max, liquidity = depth, gateMin = gate,
-                    volume = volume, score = score?.toInt() ?: 0)
+                    gateMax = gateMax, volume = volume, dexMax = dexMax, score = score?.toInt() ?: 0)
             }
             if (min != null && max != null && min > max) Text("Minimum exceeds maximum")
         }
     }, confirmButton = {
         Button({ apply(draft) }, enabled = fields.errors.values.none { it } &&
+            draft.gateRange.valid && draft.dexRange.valid &&
             (draft.minimum ?: -100.0) <= (draft.maximum ?: Double.MAX_VALUE)) { Text("Apply") }
     }, dismissButton = {
         TextButton({ apply(Filters(initial.search, initial.order)) }) { Text("Reset") }
@@ -107,8 +113,13 @@ fun SettingsPanel(initial: Settings, save: (Settings) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Markets", style = MaterialTheme.typography.titleMedium)
-        Text("Gate spot · USDT only. Set the cap to 0 for zero volume. Saved markets refresh independently.")
-        val cap = fields.number("Maximum Gate 24h volume", initial.maxVolume, required = true)
+        Text("CEX · Gate.io 24h volume (USDT)", style = MaterialTheme.typography.titleSmall)
+        Text("Leave either limit blank to skip it. Set maximum to 0 for zero volume only. Watchlist quotes refresh independently.",
+            style = MaterialTheme.typography.bodySmall)
+        val floor = fields.number("Minimum volume (optional)", initial.minVolume)
+        val cap = fields.number("Maximum volume (optional)", initial.maxVolume)
+        val validRange = VolumeRange(floor, cap).valid
+        if (!validRange) Text("Minimum exceeds maximum", color = MaterialTheme.colorScheme.error)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Choice(draft.seconds, listOf(0, 15, 30, 60, 300), { when (it) {
                 0 -> "Auto off"
@@ -148,10 +159,10 @@ fun SettingsPanel(initial: Settings, save: (Settings) -> Unit) {
         val network = fields.number("Withdrawal + network USD", initial.costs?.networkUsd)
         val costs = if (size != null && fee != null && slip != null && network != null)
             Costs(size, fee, slip, network) else null
-        val valid = cap != null && fields.errors.values.none { it } &&
+        val valid = validRange && fields.errors.values.none { it } &&
             (costs != null || listOfNotNull(size, fee, slip, network).isEmpty()) &&
             (!draft.alerts || listOfNotNull(gap, score, change, spike).isNotEmpty())
-        val result = draft.copy(maxVolume = cap ?: initial.maxVolume, gap = gap, score = score?.toInt(),
+        val result = draft.copy(minVolume = floor, maxVolume = cap, gap = gap, score = score?.toInt(),
             liquidityChange = change, spike = spike, costs = costs)
         if (!valid) Text("Check the values, active rules and spread fields.", color = MaterialTheme.colorScheme.error)
         Button({ save(result); saved = true }, Modifier.fillMaxWidth(), enabled = valid) {

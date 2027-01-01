@@ -199,6 +199,39 @@ class ScannerTest {
         assertEquals(0, scan.failed)
     }
 
+    @Test fun optionalScanLimitsAndWatchlistOverride() = runBlocking {
+        val g = Gate(listOf(asset), listOf(market), listOf(ticker.copy(quoteVolume = "2000")))
+        val engine = scanner(g)
+        assertEquals(1, engine.scan().coins.size)
+        assertEquals(1, engine.scan(minGateVolume = 2000.0).coins.size)
+        assertEquals(1, engine.scan(2000.0, minGateVolume = 2000.0).coins.size)
+        assertTrue(engine.scan(minGateVolume = 2001.0).coins.isEmpty())
+        assertEquals(1, engine.scan(watched = setOf(coin.key), minGateVolume = 2001.0).coins.size)
+        assertTrue(runCatching { engine.scan(20.0, minGateVolume = 30.0) }.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test fun clearingBothLimitsSurvivesSettingsReload() {
+        val gson = Gson()
+        val old = gson.fromJson("""{"maxVolume":1000.0}""", Settings::class.java)
+        assertEquals(VolumeRange(null, 1000.0), old.gateRange)
+        val reset = gson.fromJson(gson.toJson(old.copy(maxVolume = null)), Settings::class.java)
+        assertEquals(VolumeRange(), reset.gateRange)
+        assertTrue(reset.gateRange.accepts(1_000_000.0))
+        assertFalse(VolumeRange(min = -1.0).valid)
+        assertFalse(VolumeRange(max = Double.NaN).valid)
+    }
+
+    @Test fun listVolumeBoundsTreatUnknownAndZeroDifferently() {
+        val unknown = coin.copy(dexVolume24h = null)
+        val zero = coin.copy(dexVolume24h = 0.0)
+        val rows = listOf(unknown, zero, coin)
+        assertEquals(3, Filters().apply(rows).size)
+        assertEquals(listOf(zero), Filters(gateMax = 0.0, dexMax = 0.0).apply(rows))
+        assertEquals(listOf(coin), Filters(volume = 50_000.0, dexMax = 50_000.0).apply(rows))
+        assertTrue(Filters(gateMin = 1.0).apply(rows).isEmpty())
+        assertFalse(Filters(volume = 10.0, dexMax = 5.0).dexRange.valid)
+    }
+
     @Test fun csvEscapesFormulas() {
         assertTrue(csv(listOf(coin.copy(dexName = "=SUM(1,2)"))).contains("\"'=SUM(1,2)\""))
     }

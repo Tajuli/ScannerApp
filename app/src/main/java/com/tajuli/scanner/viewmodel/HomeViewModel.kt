@@ -21,7 +21,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     val error = MutableStateFlow<String?>(null)
     val favorites = store.favorites.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val results = combine(store.scan, favorites, watch, filters, store.settings) { scan, saved, watching, f, settings ->
-        val rows = if (watching) saved else scan?.coins.orEmpty().filter { it.gateVolume <= settings.maxVolume }
+        val limits = settings.gateRange
+        val rows = if (watching) saved else scan?.coins.orEmpty().filter { limits.accepts(it.gateVolume) }
         Results(f.apply(rows), rows.size)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Results())
 
@@ -42,7 +43,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun foreground() {
         if (store.scan.value == null) store.restore()
-        combine(store.settings, requests) { s, id -> Triple(s.maxVolume, s.seconds, id) }
+        combine(store.settings, requests) { s, id -> Triple(s.gateRange, s.seconds, id) }
             .distinctUntilChanged().collectLatest { (_, seconds, _) ->
                 do {
                     error.value = null

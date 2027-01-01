@@ -1,0 +1,48 @@
+package com.tajuli.scanner
+
+import android.content.ClipboardManager
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
+import com.tajuli.scanner.data.Settings
+import com.tajuli.scanner.model.*
+import com.tajuli.scanner.ui.components.CoinCard
+import com.tajuli.scanner.ui.screens.SettingsPanel
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+
+class MarketCardTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun cardShowsBothQuotesAndCopiesFullTokenWithoutOpeningDetails() {
+        val address = "AbCdEfGh".repeat(5)
+        val token = ScannerCoin("T", "Token", "T_USDT", Network.SOL, address, "pool123", "dex",
+            0.00001234, 0.0, null, null, null, 0.00002345, 300.0, 50.0, null,
+            90.0, 45, 70, emptyList(), Transfer.UNKNOWN, null, 1000L)
+        var opened = false
+        compose.setContent {
+            MaterialTheme { CoinCard(token, false, false, {}, open = { opened = true }) }
+        }
+        compose.onNodeWithText("0.00001234", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("0.00002345", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Copy contract").performClick()
+        compose.runOnIdle {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val manager = context.getSystemService(ClipboardManager::class.java)
+            assertEquals(address, manager?.primaryClip?.getItemAt(0)?.text?.toString())
+            assertFalse(opened)
+        }
+    }
+
+    @Test fun blankLimitsCanBeSavedAfterClearingExistingCap() {
+        var saved: Settings? = null
+        compose.setContent {
+            MaterialTheme { SettingsPanel(Settings(maxVolume = 1000.0)) { saved = it } }
+        }
+        compose.onNodeWithText("1000.0").performTextClearance()
+        compose.onNodeWithText("Save settings").performScrollTo().assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(VolumeRange(), saved?.gateRange) }
+    }
+}

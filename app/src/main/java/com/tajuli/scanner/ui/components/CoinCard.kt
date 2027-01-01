@@ -1,5 +1,10 @@
 package com.tajuli.scanner.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.Build
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -57,8 +62,44 @@ fun StarButton(saved: Boolean, onToggle: () -> Unit) {
     }
 }
 
+private fun quote(value: Double): String {
+    val decimal = value.toBigDecimal().stripTrailingZeros()
+    return if (decimal.scale() > 15 || decimal.scale() < -15) decimal.toString() else decimal.toPlainString()
+}
+
 @Composable
-fun CoinCard(coin: ScannerCoin, saved: Boolean, stale: Boolean, onToggle: () -> Unit, open: () -> Unit) {
+fun MarketPrices(coin: ScannerCoin) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Metric("CEX price · Gate.io (USDT)", quote(coin.gatePrice),
+            Modifier.weight(1f))
+        Metric("DEX price · USD", quote(coin.dexPrice),
+            Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun ContractRow(address: String, expanded: Boolean) {
+    val context = LocalContext.current
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (expanded) address else "${address.take(8)}…${address.takeLast(6)}",
+            Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+        TextButton(onClick = {
+            val clipboard = context.getSystemService(ClipboardManager::class.java)
+            val copied = runCatching {
+                checkNotNull(clipboard).setPrimaryClip(ClipData.newPlainText("Token contract", address))
+            }.isSuccess
+            if (!copied || Build.VERSION.SDK_INT < 33) {
+                Toast.makeText(context, if (copied) "Contract copied" else "Could not copy contract",
+                    Toast.LENGTH_SHORT).show()
+            }
+        }) { Text("Copy contract") }
+    }
+}
+
+@Composable
+fun CoinCard(coin: ScannerCoin, saved: Boolean, stale: Boolean, onToggle: () -> Unit,
+             fullContract: Boolean = false, open: () -> Unit) {
     Card(onClick = open, modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -79,16 +120,13 @@ fun CoinCard(coin: ScannerCoin, saved: Boolean, stale: Boolean, onToggle: () -> 
                     modifier = Modifier.widthIn(max = 122.dp))
                 StarButton(saved, onToggle)
             }
+            MarketPrices(coin)
             Row {
-                Metric("Gate · USDT", price(coin.gatePrice), Modifier.weight(1f))
-                Metric("DEX · USD", price(coin.dexPrice), Modifier.weight(1f))
+                Metric("CEX vol · 24h", usd(coin.gateVolume), Modifier.weight(1f))
+                Metric("DEX vol · 24h", usd(coin.dexVolume24h), Modifier.weight(1f))
                 Metric("Liquidity", usd(coin.dexLiquidity), Modifier.weight(0.85f))
             }
-            Row {
-                Metric("Gate 24h", usd(coin.gateVolume), Modifier.weight(1f))
-                Metric("DEX 24h", usd(coin.dexVolume24h), Modifier.weight(1f))
-                Metric("DEX Δ 24h", percent(coin.dexChange), Modifier.weight(0.85f))
-            }
+            ContractRow(coin.contractAddress, fullContract)
             HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Score ${coin.score}  ·  Risk ${coin.risk}", style = MaterialTheme.typography.labelMedium,
@@ -97,6 +135,7 @@ fun CoinCard(coin: ScannerCoin, saved: Boolean, stale: Boolean, onToggle: () -> 
                     color = if (coin.riskLevel == Risk.HIGH) trend(false) else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.widthIn(max = 152.dp))
             }
+            Text("DEX Δ 24h  ${percent(coin.dexChange)}", style = MaterialTheme.typography.labelSmall)
             if (stale) Text("Saved quote · ${time(coin.observed)}", style = MaterialTheme.typography.labelSmall)
         }
     }

@@ -1,7 +1,5 @@
 package com.tajuli.scanner.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Intent
 import androidx.core.net.toUri
 import android.widget.Toast
@@ -67,18 +65,12 @@ fun Details(c: ScannerCoin, saved: Boolean, vm: HomeViewModel, back: () -> Unit)
             }
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
-                    CoinCard(c, saved, c.observed != current?.updated || issue != null, { vm.toggle(c) }) {
+                    CoinCard(c, saved, c.observed != current?.updated || issue != null, { vm.toggle(c) }, fullContract = true) {
                         launch(Intent(Intent.ACTION_VIEW, c.dexUrl.toUri()))
                     }
                 }
                 item {
                     Text("Observed ${time(c.observed)}", style = MaterialTheme.typography.bodySmall)
-                    Metric("Contract · ${c.chain.title}", c.contractAddress)
-                    TextButton({
-                        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
-                            ClipData.newPlainText("Contract", c.contractAddress))
-                        Toast.makeText(context, "Contract copied", Toast.LENGTH_SHORT).show()
-                    }) { Text("Copy contract") }
                     Metric("Pool · ${c.dexName}", c.pairAddress)
                     Row {
                         listOf("Gate" to c.gateUrl, "DexScreener" to c.dexUrl, "Explorer" to c.explorerUrl)
@@ -177,9 +169,12 @@ fun ActivityPanel(vm: HomeViewModel, open: (ScannerCoin) -> Unit) {
         }
         items(top, key = { it.key }) { c ->
             OutlinedCard(onClick = { open(c) }) {
-                Row(Modifier.fillMaxWidth().padding(14.dp)) {
-                    Text("${c.symbol} · ${c.chain.title}", Modifier.weight(1f))
-                    Text("${percent(c.gapPercent)} · Score ${c.score}")
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row {
+                        Text("${c.symbol} · ${c.chain.title}", Modifier.weight(1f))
+                        Text("${percent(c.gapPercent)} · Score ${c.score}")
+                    }
+                    MarketPrices(c)
                 }
             }
         }

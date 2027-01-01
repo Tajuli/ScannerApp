@@ -157,7 +157,7 @@ private fun Markets(vm: HomeViewModel, keys: Set<String>, watch: Boolean, settin
                     Text(when {
                         result.total > 0 -> "No matches for these filters."
                         watch -> "Tap a star to save a market."
-                        else -> "No matching pools. Try a higher Gate volume limit."
+                        else -> "No matching pools. Try clearing the CEX volume limits."
                     })
                     if (result.total > 0) TextButton({ vm.filters.value = Filters() }) { Text("Clear filters") }
                     else if (!watch) TextButton(settings) { Text("Scan settings") }
