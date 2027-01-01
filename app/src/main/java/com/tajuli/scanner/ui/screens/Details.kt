@@ -3,7 +3,7 @@ package com.tajuli.scanner.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
@@ -68,7 +68,7 @@ fun Details(c: ScannerCoin, saved: Boolean, vm: HomeViewModel, back: () -> Unit)
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
                     CoinCard(c, saved, c.observed != current?.updated || issue != null, { vm.toggle(c) }) {
-                        launch(Intent(Intent.ACTION_VIEW, Uri.parse(c.dexUrl)))
+                        launch(Intent(Intent.ACTION_VIEW, c.dexUrl.toUri()))
                     }
                 }
                 item {
@@ -83,7 +83,7 @@ fun Details(c: ScannerCoin, saved: Boolean, vm: HomeViewModel, back: () -> Unit)
                     Row {
                         listOf("Gate" to c.gateUrl, "DexScreener" to c.dexUrl, "Explorer" to c.explorerUrl)
                             .forEach { (name, url) ->
-                                TextButton({ launch(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }) { Text(name) }
+                                TextButton({ launch(Intent(Intent.ACTION_VIEW, url.toUri())) }) { Text(name) }
                             }
                     }
                 }

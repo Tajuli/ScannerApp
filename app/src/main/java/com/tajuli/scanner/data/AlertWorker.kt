@@ -10,12 +10,13 @@ import androidx.core.app.NotificationCompat
 import androidx.work.*
 import com.tajuli.scanner.MainActivity
 import com.tajuli.scanner.R
+import com.tajuli.scanner.ScannerApplication
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
 class AlertWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val store = MarketStore.get(applicationContext)
+        val store = (applicationContext as ScannerApplication).markets
         val config = store.settings.value
         if (!config.background || !config.alerts || !allowed(applicationContext)) return Result.success()
         return try {

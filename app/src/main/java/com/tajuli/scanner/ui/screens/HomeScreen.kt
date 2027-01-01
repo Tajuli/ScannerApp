@@ -8,6 +8,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -29,7 +30,7 @@ import com.tajuli.scanner.viewmodel.HomeViewModel
 import kotlinx.coroutines.*
 
 private val tabs = listOf("Scan" to Icons.Default.Home, "Watchlist" to Icons.Default.Star,
-    "Activity" to Icons.Default.List, "Settings" to Icons.Default.Settings)
+    "Activity" to Icons.AutoMirrored.Filled.List, "Settings" to Icons.Default.Settings)
 
 @Composable
 fun HomeScreen(viewModel: HomeViewModel) {
@@ -128,7 +129,7 @@ private fun Markets(vm: HomeViewModel, keys: Set<String>, watch: Boolean, settin
         if (p.total == 0) LinearProgressIndicator(Modifier.fillMaxWidth())
         else LinearProgressIndicator(progress = { p.done.toFloat() / p.total }, modifier = Modifier.fillMaxWidth())
     }
-    PullToRefreshBox(isRefreshing = false, onRefresh = vm::refresh, modifier = Modifier.fillMaxSize()) {
+    PullToRefreshBox(isRefreshing = p != null, onRefresh = vm::refresh, modifier = Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(14.dp, 6.dp, 14.dp, 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item("summary") {

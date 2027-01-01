@@ -1,6 +1,7 @@
 package com.tajuli.scanner.data
 
 import android.content.Context
+import androidx.core.content.edit
 import androidx.room.Room
 import androidx.room.withTransaction
 import com.google.gson.Gson
@@ -10,9 +11,8 @@ import com.tajuli.scanner.repository.ScannerRepository
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
-class MarketStore private constructor(private val context: Context) {
+class MarketStore internal constructor(private val context: Context) {
     private val db = Room.databaseBuilder(context, MarketDatabase::class.java, "markets.db").build()
     private val dao = db.dao()
     private val engine by lazy { ScannerEngine(ScannerRepository()) }
@@ -41,7 +41,7 @@ class MarketStore private constructor(private val context: Context) {
     }
 
     fun configure(s: Settings) {
-        preferences.edit().putString("settings", gson.toJson(s)).apply()
+        preferences.edit { putString("settings", gson.toJson(s)) }
         config.value = s
         AlertWorker.schedule(context, s)
     }
@@ -85,10 +85,4 @@ class MarketStore private constructor(private val context: Context) {
         }
     }
 
-    companion object {
-        @Volatile private var instance: MarketStore? = null
-        fun get(context: Context): MarketStore = instance ?: synchronized(this) {
-            instance ?: MarketStore(context.applicationContext).also { instance = it }
-        }
-    }
 }

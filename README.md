@@ -1,0 +1,44 @@
+# ScannerApp
+
+A read-only Kotlin and Material 3 scanner for Android 7.0 or later. No login, order entry, API keys or analytics. Prices are observations from public APIs, with no execution guarantee.
+
+## Start scanning
+
+Open **Scan** to refresh. The initial cap is 1,000 USDT of Gate 24h quote volume, including zero. Change it in **Settings**, then tap **Save settings**. A cap of 0 selects only reported zeros. If nothing matches, review the cap, active filters, network status and time of the last scan.
+
+- Search symbols, names, pairs (ABC/USDT or ABC_USDT), chains, DEX names, token and pool addresses. Use **Filters** for signed gap bounds, minimum liquidity, Gate and DEX volume, minimum score, chain, risk and DEX. The filters and ordering apply to both lists.
+- The default order is highest opportunity score. **Highest gap** and **Lowest gap** use the signed value. **Newest listing** orders by Gate's reported buy start within the matched set.
+- Star a market for the local **Watchlist**. It continues to be checked above the volume cap. A missing or failed refresh leaves the saved quote with its original timestamp. CSV exports the displayed rows through the Android document picker.
+- Tap a card for the contract, pool, external links, quote time, bid/ask, assumptions, risks and charts. **Activity** includes top scores and recent scans including watchlist matches. Room keeps up to 60 scans and separate favorite snapshots. Charts only compare the same pool and require at least two real samples.
+- Foreground auto-refresh waits 15, 30, 60 or 300 seconds after a scan. Off still allows opening, returning, pulling down and tapping refresh. Background checks require enabling alerts and background checks separately. WorkManager requests a connected device and a 15-minute period. Android can defer work.
+- Alerts can be limited to the watchlist. A new threshold crossing (including a first qualifying observation) can notify once, with a 15-minute cooldown per contract. Liquidity changes use absolute percentage. Volume spikes compare rolling DEX 24h volume with its previous observation. Zero baselines and changes of pool do not trigger those two rules. Android 13+ requires notification permission.
+
+## Market data and interpretation
+
+The [Gate spot API](https://www.gate.com/docs/developers/apiv4/en/) provides /spot/currencies, /spot/currency_pairs and /spot/tickers. Currency and market metadata are cached for five minutes. Trading pairs must be tradable, USDT quoted, and have a valid positive last price and nonnegative quote volume. Missing volume is never converted to zero.
+
+[DexScreener](https://docs.dexscreener.com/api/reference) is queried via /tokens/v1/{chain}/{addresses}, with up to 30 per request, at most three requests in a wave and a 260 ms minimum interval between request starts. Transient errors retry twice with backoff. HTTP 429 pauses the affected origin. The scanner uses Ethereum, BNB Smart Chain, Base, Solana, Arbitrum, Polygon, Optimism and Avalanche mappings. Tokens without a known chain and usable address are excluded. EVM addresses compare case-insensitively and Solana is case-sensitive. Multiple Gate symbols sharing one identity are excluded. Only matching DEX base tokens count. Results use the highest reported USD liquidity among returned pools, breaking ties by 24h volume. The upstream batch response may omit pools.
+
+Signed gap = 100 × (DEX USD / Gate last USDT − 1), assuming 1 USDT ≈ 1 USD. A positive value means DEX is higher. The optional cost scenario uses DEX / Gate ask for positive gaps or Gate bid / DEX for negative gaps. Subtract the total fee and slippage percentage points and 100 × fixed USD cost / size. No estimate is shown without inputs, a relevant open Gate transfer route, liquidity and a quote. Order depth, pool impact, stale trades, taxes, denomination changes, deposit delays and actual fills remain uncertain.
+
+Opportunity points before rounding and clamping to 0–100 are
+
+- Up to 40 from the absolute gap in percentage points
+- 15 / (1 + Gate volume / 1000)
+- Up to 25 from liquidity / 4000
+- Up to 20 from DEX volume / 5000
+- Subtract 0.4 × risk
+
+Risk is a heuristic capped at 100. Low (<10,000 USD) or unknown liquidity adds 35, absent or zero DEX volume 15, turnover above 20× liquidity 30, zero Gate volume 30, absolute gap ≥80% 35, blocked or delayed transfer 60 (unknown 15), Gate special treatment 30 and different DEX base symbol 60. Lower is below 30, elevated starts at 30 and high starts at 60. HIGH GAP starts at 20% absolute gap. HOT requires 70 points, an open route and risk below 60. WATCH covers the other results.
+
+Chain and contract matching cannot verify a token's safety. Honeypot behavior, taxes, LP locks, holder concentration and contract audit status remain UNKNOWN. No external security service receives your watchlist. The public market providers see requests including token addresses.
+
+## Build and verify
+
+Use JDK 21 (Java 17 bytecode), the included Gradle wrapper, Android SDK Platform 37.0 and Build Tools 36.0.0. Point ANDROID_HOME or an untracked local.properties at the SDK. On Windows PowerShell run
+
+```powershell
+.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+```
+
+On Linux or macOS use ./gradlew with the same arguments. Find app-debug.apk in app/build/outputs/apk/debug/ or the ScannerApp-debug artifact of a successful PR run. Debug signing is for testing only. Release signing is intentionally unconfigured. Keep all keystores and passwords outside source control.

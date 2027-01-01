@@ -159,7 +159,10 @@ class ScannerTest {
             server.start()
             val api = RetrofitClient.retrofit(server.url("/").toString()).create(GateApi::class.java)
             for (body in listOf("", "{", "null", "[]")) {
-                server.enqueue(MockResponse().setBody(body))
+                server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                    override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) =
+                        MockResponse().setBody(body)
+                }
                 assertTrue(runCatching { ScannerRepository(api).tickers() }.isFailure)
             }
         }
@@ -176,6 +179,24 @@ class ScannerTest {
         assertNull(decide(settings, coin, old, reset.state).message)
         val later = decide(settings, coin.copy(observed = 905000L), old.copy(pairAddress = "new"), reset.state)
         assertFalse(later.message!!.contains("volume"))
+    }
+
+    @Test fun chunkingAndProgressAreBounded() = runBlocking {
+        val ids = 1..61
+        val g = Gate(ids.map { asset.copy(currency = "T$it", chains = listOf(
+            chain.copy(contractAddress = "0x" + it.toString(16).padStart(40, '0')))) },
+            ids.map { market.copy(id = "T${it}_USDT", base = "T$it") },
+            ids.map { ticker.copy(currencyPair = "T${it}_USDT") })
+        val batches = java.util.concurrent.ConcurrentLinkedQueue<Int>()
+        val progress = mutableListOf<Progress>()
+        val scan = scanner(g) { _, addresses ->
+            batches.add(addresses.split(',').size)
+            emptyList()
+        }.scan(0.0) { progress.add(it) }
+        assertEquals(listOf(1, 30, 30), batches.sorted())
+        assertEquals(Progress(61, 61), progress.last())
+        assertTrue(scan.coins.isEmpty())
+        assertEquals(0, scan.failed)
     }
 
     @Test fun csvEscapesFormulas() {

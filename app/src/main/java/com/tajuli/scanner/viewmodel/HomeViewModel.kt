@@ -1,6 +1,7 @@
 package com.tajuli.scanner.viewmodel
 
 import android.app.Application
+import com.tajuli.scanner.ScannerApplication
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.tajuli.scanner.data.*
@@ -14,7 +15,7 @@ import java.io.IOException
 data class Results(val rows: List<ScannerCoin> = emptyList(), val total: Int = 0)
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
-    val store = MarketStore.get(application)
+    val store = (application as ScannerApplication).markets
     val filters = MutableStateFlow(Filters())
     val watch = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
