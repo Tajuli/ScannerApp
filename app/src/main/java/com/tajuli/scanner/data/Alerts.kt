@@ -1,0 +1,34 @@
+package com.tajuli.scanner.data
+
+import com.tajuli.scanner.engine.Costs
+import com.tajuli.scanner.model.ScannerCoin
+import kotlin.math.abs
+
+data class Settings(
+    val maxVolume: Double = 1000.0, val seconds: Int = 0, val theme: String = "System",
+    val alerts: Boolean = false, val watchedOnly: Boolean = true, val background: Boolean = false,
+    val gap: Double? = 20.0, val score: Int? = 70, val liquidityChange: Double? = null,
+    val spike: Double? = null, val costs: Costs? = null
+)
+
+data class Decision(val state: AlertState, val message: String?)
+
+fun decide(s: Settings, coin: ScannerCoin, previous: ScannerCoin?, last: AlertState?): Decision {
+    val same = previous?.takeIf { it.pairAddress == coin.pairAddress }
+    val liquidity = same?.dexLiquidity
+    val volume = same?.dexVolume24h
+    val active = buildList {
+        if (s.gap != null && abs(coin.gapPercent) >= s.gap) add("gap")
+        if (s.score != null && coin.score >= s.score) add("score")
+        if (s.liquidityChange != null && liquidity != null && liquidity > 0 &&
+            coin.dexLiquidity != null && abs(coin.dexLiquidity / liquidity - 1) * 100 >= s.liquidityChange)
+            add("liquidity")
+        if (s.spike != null && volume != null && volume > 0 && coin.dexVolume24h != null &&
+            coin.dexVolume24h / volume >= s.spike) add("volume")
+    }
+    val fresh = active - last?.active.orEmpty().split(",").toSet()
+    val sent = last?.sent ?: 0L
+    val notify = fresh.isNotEmpty() && (sent == 0L || coin.observed - sent >= 900_000)
+    return Decision(AlertState(coin.key, active.joinToString(","), if (notify) coin.observed else sent),
+        if (notify) "${coin.symbol} · ${coin.chain.title} · ${fresh.joinToString()}" else null)
+}
