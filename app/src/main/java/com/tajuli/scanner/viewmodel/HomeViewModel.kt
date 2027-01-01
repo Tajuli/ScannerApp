@@ -14,7 +14,12 @@ import java.io.IOException
 
 data class Results(val rows: List<ScannerCoin> = emptyList(), val total: Int = 0)
 
-class HomeViewModel(application: Application) : AndroidViewModel(application) {
+class HomeViewModel(
+    application: Application,
+    private val requestScan: suspend () -> Unit
+) : AndroidViewModel(application) {
+    constructor(application: Application) : this(application, (application as ScannerApplication).markets::refresh)
+
     val store = (application as ScannerApplication).markets
     val filters = MutableStateFlow(Filters())
     val watch = MutableStateFlow(false)
@@ -38,30 +43,37 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private val requests = MutableStateFlow(0L)
-    fun refresh() { requests.update { it + 1 } }
-
-    suspend fun foreground() {
-        if (store.scan.value == null) store.restore()
-        combine(store.settings, requests) { s, id -> Triple(s.gateRange, s.seconds, id) }
-            .distinctUntilChanged().collectLatest { (_, seconds, _) ->
-                do {
-                    error.value = null
-                    try {
-                        store.refresh()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        error.value = when (e) {
-                            is RateLimited -> "API rate limit reached. Wait before retrying."
-                            is HttpException -> "Market service returned HTTP ${e.code()}."
-                            is IOException -> "Market data unavailable. Check your connection and retry."
-                            else -> "Could not read market data or local storage."
-                        }
-                    }
-                    if (seconds == 0) break
-                    delay(seconds * 1000L)
-                } while (currentCoroutineContext().isActive)
+    init {
+        // Opening the app only reads the last local snapshot.
+        if (store.scan.value == null) viewModelScope.launch {
+            try {
+                store.restore()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (store.scan.value == null) error.value = "Could not load the saved scan."
             }
+        }
+    }
+
+    private var activeScan: Job? = null
+
+    fun refresh() {
+        if (activeScan?.isActive == true) return
+        activeScan = viewModelScope.launch {
+            error.value = null
+            try {
+                requestScan()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error.value = when (e) {
+                    is RateLimited -> "API rate limit reached. Wait before refreshing."
+                    is HttpException -> "Market service returned HTTP ${e.code()}."
+                    is IOException -> "Market data unavailable. Check your connection."
+                    else -> "Could not read market data or local storage."
+                }
+            }
+        }
     }
 }

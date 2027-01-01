@@ -43,7 +43,6 @@ class MarketStore internal constructor(private val context: Context) {
     fun configure(s: Settings) {
         preferences.edit { putString("settings", gson.toJson(s)) }
         config.value = s
-        AlertWorker.schedule(context, s)
     }
 
     suspend fun restore() = withContext(Dispatchers.IO) {
@@ -62,7 +61,7 @@ class MarketStore internal constructor(private val context: Context) {
             ensureActive()
             val s = config.value
             val rows = snapshot.coins.map { Sample(it.key, snapshot.updated, gson.toJson(it)) }
-            val send = s.alerts && AlertWorker.allowed(context)
+            val send = s.alerts && MarketNotifications.allowed(context)
             val decisions = if (send) {
                 val last = dao.alerts().associateBy { it.id }
                 val prior = if (s.spike != null || s.liquidityChange != null)
@@ -80,7 +79,7 @@ class MarketStore internal constructor(private val context: Context) {
                 dao.updateAlerts(decisions.map { it.state })
             }
             result.value = snapshot
-            if (send && config.value.alerts) AlertWorker.post(context, decisions.mapNotNull { it.message })
+            if (send && config.value.alerts) MarketNotifications.post(context, decisions.mapNotNull { it.message })
         } finally {
             status.value = null
             mutex.unlock()

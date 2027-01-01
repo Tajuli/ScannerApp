@@ -4,16 +4,16 @@ A read-only Kotlin and Material 3 scanner for Android 7.0 or later. No login, or
 
 ## Start scanning
 
-Open **Scan** to refresh. In **Settings**, optionally set a minimum or maximum Gate.io 24h quote volume (USDT), then tap **Save settings**. Each blank field leaves that side unrestricted. Both start blank on a fresh install. Existing saved limits are retained until cleared. A maximum of 0 selects only reported zeros. Scanning all volumes can take longer.
+Tap **Refresh** on Scan or Watchlist to request market data. Opening or resuming the app shows the last local snapshot. Changing settings, navigating, pulling down and returning from other apps never start a scan. In **Settings**, optionally set a minimum or maximum Gate.io 24h quote volume (USDT), then tap **Save settings**. Each blank field leaves that side unrestricted. Both start blank on a fresh install. Existing saved limits are retained until cleared. A maximum of 0 selects only reported zeros. Scanning all volumes can take longer.
 
 - Cards show the CEX last price (Gate.io, USDT) and DEX price (USD). Tap **Copy contract** on Scan, Watchlist or Details to copy the entire token address, including case on Solana. The list abbreviates the address. Details shows it in full.
 - **Filters** can narrow the current results independently by CEX and DEX 24h volume. Both ends are optional and inclusive. Unknown DEX volume is excluded only when a DEX volume bound is active.
 
 - Search symbols, names, pairs (ABC/USDT or ABC_USDT), chains, DEX names, token and pool addresses. Use **Filters** for signed gap bounds, minimum liquidity, Gate and DEX volume, minimum score, chain, risk and DEX. The filters and ordering apply to both lists.
-- The default order is highest opportunity score. **Highest gap** and **Lowest gap** use the signed value. **Newest listing** orders by Gate's reported buy start within the matched set.
+- The default order is **Highest gap**, from the largest positive gap down through zero to the most negative gap. **Highest gap** and **Lowest gap** use the signed value. **Newest listing** orders by Gate's reported buy start within the matched set.
 - Star a market for the local **Watchlist**. It continues to be checked outside the scan limits. A missing or failed refresh leaves the saved quote with its original timestamp. CSV exports the displayed rows through the Android document picker.
-- Tap a card for the contract, pool, external links, quote time, bid/ask, assumptions, risks and charts. **Activity** includes top scores and recent scans including watchlist matches. Room keeps up to 60 scans and separate favorite snapshots. Charts only compare the same pool and require at least two real samples.
-- Foreground auto-refresh waits 15, 30, 60 or 300 seconds after a scan. Off still allows opening, returning, pulling down and tapping refresh. Background checks require enabling alerts and background checks separately. WorkManager requests a connected device and a 15-minute period. Android can defer work.
+- Tap a card for the contract, pool, external links, quote time, bid/ask, assumptions, risks and charts. **Activity** includes the five highest gaps and recent scans including watchlist matches. Room keeps up to 60 scans and separate favorite snapshots. Charts only compare the same pool and require at least two real samples.
+- Only a manual refresh evaluates alerts. No periodic worker or timer runs. If a request fails, tap **Refresh** again to retry.
 - Alerts can be limited to the watchlist. A new threshold crossing (including a first qualifying observation) can notify once, with a 15-minute cooldown per contract. Liquidity changes use absolute percentage. Volume spikes compare rolling DEX 24h volume with its previous observation. Zero baselines and changes of pool do not trigger those two rules. Android 13+ requires notification permission.
 
 ## Market data and interpretation

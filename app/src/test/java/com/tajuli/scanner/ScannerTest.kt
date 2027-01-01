@@ -76,6 +76,26 @@ class ScannerTest {
         assertTrue(Filters(liquidity = 0.0).apply(listOf(missing)).isEmpty())
     }
 
+    @Test fun defaultOrderUsesDescendingSignedGapsEvenWhenScoresDisagree() {
+        val rows = listOf(-70.0, 0.0, 12.0, -5.0, 45.0).mapIndexed { i, gap ->
+            coin.copy(contractAddress = "c$i", gapPercent = gap, score = 100 - i)
+        }
+        val expected = listOf(45.0, 12.0, 0.0, -5.0, -70.0)
+        assertEquals(expected, Filters().apply(rows).map { it.gapPercent })
+        assertEquals(expected.take(4), Filters(minimum = -5.0).apply(rows).map { it.gapPercent })
+        assertEquals(rows, Filters(order = Order.SCORE).apply(rows))
+    }
+
+    @Test fun retiredSchedulePreferencesCannotReenableAutomaticRefresh() {
+        val gson = Gson()
+        val legacy = """{"seconds":15,"background":true,"maxVolume":42.0,"alerts":true}"""
+        val settings = gson.fromJson(legacy, Settings::class.java)
+        assertEquals(VolumeRange(max = 42.0), settings.gateRange)
+        assertTrue(settings.alerts)
+        assertFalse(gson.toJson(settings).contains("seconds"))
+        assertFalse(gson.toJson(settings).contains("background"))
+    }
+
     @Test fun filtersComposeWithSorting() {
         val low = coin.copy(symbol = "AAA", contractAddress = "b", gapPercent = -10.0,
             score = 5, dexVolume24h = null, gateVolume = 17.0)

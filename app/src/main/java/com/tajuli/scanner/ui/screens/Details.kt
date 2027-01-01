@@ -159,13 +159,13 @@ private fun Chart(label: String, history: List<ScannerCoin>, get: (ScannerCoin) 
 fun ActivityPanel(vm: HomeViewModel, open: (ScannerCoin) -> Unit) {
     val recent by vm.store.recent.collectAsStateWithLifecycle(emptyList())
     val scan by vm.store.scan.collectAsStateWithLifecycle()
-    val top = remember(scan) { scan?.coins.orEmpty().sortedByDescending { it.score }.take(5) }
+    val top = remember(scan) { scan?.coins.orEmpty().sortedByDescending { it.gapPercent }.take(5) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Heading("Latest scan")
             Text("${scan?.scanned ?: 0} Gate markets · ${scan?.coins?.size ?: 0} matched pools")
             Text("${scan?.ambiguous ?: 0} ambiguous contracts · ${scan?.failed ?: 0} failed checks")
-            Heading("Highest scores")
+            Heading("Highest gaps")
         }
         items(top, key = { it.key }) { c ->
             OutlinedCard(onClick = { open(c) }) {

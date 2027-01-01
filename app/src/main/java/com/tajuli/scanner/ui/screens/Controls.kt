@@ -106,30 +106,22 @@ fun SettingsPanel(initial: Settings, save: (Settings) -> Unit) {
     val fields = remember { Fields() }
     var draft by remember { mutableStateOf(initial) }
     var saved by remember { mutableStateOf(false) }
-    var allowed by remember { mutableStateOf(AlertWorker.allowed(context)) }
+    var allowed by remember { mutableStateOf(MarketNotifications.allowed(context)) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        allowed = AlertWorker.allowed(context)
+        allowed = MarketNotifications.allowed(context)
     }
     Column(Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Markets", style = MaterialTheme.typography.titleMedium)
         Text("CEX · Gate.io 24h volume (USDT)", style = MaterialTheme.typography.titleSmall)
-        Text("Leave either limit blank to skip it. Set maximum to 0 for zero volume only. Watchlist quotes refresh independently.",
+        Text("Leave either limit blank to skip it. Set maximum to 0 for zero volume only. Tap Refresh to fetch new quotes. Saved markets are included regardless of limits.",
             style = MaterialTheme.typography.bodySmall)
         val floor = fields.number("Minimum volume (optional)", initial.minVolume)
         val cap = fields.number("Maximum volume (optional)", initial.maxVolume)
         val validRange = VolumeRange(floor, cap).valid
         if (!validRange) Text("Minimum exceeds maximum", color = MaterialTheme.colorScheme.error)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Choice(draft.seconds, listOf(0, 15, 30, 60, 300), { when (it) {
-                0 -> "Auto off"
-                60 -> "Every minute"
-                300 -> "Every 5 minutes"
-                else -> "Every ${it}s"
-            } }) { draft = draft.copy(seconds = it) }
-            Choice(draft.theme, listOf("System", "Light", "Dark"), { "Theme · $it" }) {
-                draft = draft.copy(theme = it)
-            }
+        Choice(draft.theme, listOf("System", "Light", "Dark"), { "Theme · $it" }) {
+            draft = draft.copy(theme = it)
         }
         HorizontalDivider()
         Toggle("Market alerts", draft.alerts) { on ->
@@ -140,9 +132,7 @@ fun SettingsPanel(initial: Settings, save: (Settings) -> Unit) {
         if (draft.alerts && !allowed) Text("Notifications are off. Enable them in Android settings.",
             color = MaterialTheme.colorScheme.error)
         Toggle("Watchlist only", draft.watchedOnly) { draft = draft.copy(watchedOnly = it) }
-        Toggle("Check in background", draft.background) { draft = draft.copy(background = it) }
-        Text("Background alerts require notifications. Android schedules checks at least 15 minutes apart and may delay them.",
-            style = MaterialTheme.typography.bodySmall)
+        Text("Alerts are checked only when you tap Refresh.", style = MaterialTheme.typography.bodySmall)
         Text("Leave a rule blank to disable it. Changes compare the same pool across observations.",
             style = MaterialTheme.typography.bodySmall)
         val gap = fields.number("Absolute gap %", initial.gap, min = 0.01)

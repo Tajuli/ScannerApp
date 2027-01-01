@@ -7,8 +7,8 @@ import kotlin.math.abs
 
 data class Settings(
     val minVolume: Double? = null, val maxVolume: Double? = null,
-    val seconds: Int = 0, val theme: String = "System",
-    val alerts: Boolean = false, val watchedOnly: Boolean = true, val background: Boolean = false,
+    val theme: String = "System",
+    val alerts: Boolean = false, val watchedOnly: Boolean = true,
     val gap: Double? = 20.0, val score: Int? = 70, val liquidityChange: Double? = null,
     val spike: Double? = null, val costs: Costs? = null
 ) {

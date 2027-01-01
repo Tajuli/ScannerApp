@@ -11,7 +11,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -20,10 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import com.tajuli.scanner.model.*
 import com.tajuli.scanner.ui.components.*
 import com.tajuli.scanner.viewmodel.HomeViewModel
@@ -36,10 +32,6 @@ private val tabs = listOf("Scan" to Icons.Default.Home, "Watchlist" to Icons.Def
 fun HomeScreen(viewModel: HomeViewModel) {
     val store = viewModel.store
     val settings by store.settings.collectAsStateWithLifecycle()
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle, viewModel) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.foreground() }
-    }
     val dark = settings.theme == "Dark" || (settings.theme == "System" && isSystemInDarkTheme())
     MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Color(0xFF78E3CF),
         background = Color(0xFF0C151C), surface = Color(0xFF0C151C), surfaceContainerLow = Color(0xFF16242E),
@@ -78,10 +70,12 @@ fun HomeScreen(viewModel: HomeViewModel) {
                     Text(if (page == 0) "ScannerApp" else tabs[page].first,
                         Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     if (page < 2) {
-                        TextButton(onClick = { page = 3 }) {
-                            Text(if (settings.seconds == 0) "Auto off" else "Auto ${settings.seconds}s")
+                        val progress by store.progress.collectAsStateWithLifecycle()
+                        Button(onClick = viewModel::refresh, enabled = progress == null) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (progress == null) "Refresh" else "Scanning…")
                         }
-                        IconButton(onClick = viewModel::refresh) { Icon(Icons.Default.Refresh, "Refresh") }
                     }
                 }
                 when (page) {
@@ -94,7 +88,6 @@ fun HomeScreen(viewModel: HomeViewModel) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Markets(vm: HomeViewModel, keys: Set<String>, watch: Boolean, settings: () -> Unit,
                     open: (ScannerCoin) -> Unit) {
@@ -129,44 +122,43 @@ private fun Markets(vm: HomeViewModel, keys: Set<String>, watch: Boolean, settin
         if (p.total == 0) LinearProgressIndicator(Modifier.fillMaxWidth())
         else LinearProgressIndicator(progress = { p.done.toFloat() / p.total }, modifier = Modifier.fillMaxWidth())
     }
-    PullToRefreshBox(isRefreshing = p != null, onRefresh = vm::refresh, modifier = Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(14.dp, 6.dp, 14.dp, 20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item("summary") {
-                val current = scan
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("${current?.scanned ?: 0} scanned   ·   ${result.rows.size} of ${result.total} ${if (watch) "saved" else "qualified"}",
-                        style = MaterialTheme.typography.titleSmall)
-                    Text(when {
-                        p != null && p.total > 0 -> "Checking DEX contracts  ${p.done} / ${p.total}"
-                        p != null -> "Loading Gate markets…"
-                        current != null -> "Last scan  ${time(current.updated)}"
-                        else -> "No completed scan"
-                    }, style = MaterialTheme.typography.bodySmall)
-                    val problem = error ?: current?.takeIf { it.failed > 0 }?.let {
-                        "Partial scan · ${it.failed} contracts failed" + if (it.limited) " (rate limit)" else ""
-                    }
-                    if (problem != null) {
-                        Text(problem, color = MaterialTheme.colorScheme.error)
-                        TextButton(vm::refresh) { Text("Retry") }
-                    }
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(14.dp, 6.dp, 14.dp, 20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item("summary") {
+            val current = scan
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("${current?.scanned ?: 0} scanned   ·   ${result.rows.size} of ${result.total} ${if (watch) "saved" else "qualified"}",
+                    style = MaterialTheme.typography.titleSmall)
+                Text(when {
+                    p != null && p.total > 0 -> "Checking DEX contracts  ${p.done} / ${p.total}"
+                    p != null -> "Loading Gate markets…"
+                    current != null -> "Last scan  ${time(current.updated)}"
+                    else -> "No completed scan"
+                }, style = MaterialTheme.typography.bodySmall)
+                val problem = error ?: current?.takeIf { it.failed > 0 }?.let {
+                    "Partial scan · ${it.failed} contracts failed" + if (it.limited) " (rate limit)" else ""
+                }
+                if (problem != null) {
+                    Text(problem, color = MaterialTheme.colorScheme.error)
+                    Text("Tap Refresh to retry.", style = MaterialTheme.typography.bodySmall)
                 }
             }
-            if (result.rows.isEmpty() && p == null && error == null) item("empty") {
-                Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(when {
-                        result.total > 0 -> "No matches for these filters."
-                        watch -> "Tap a star to save a market."
-                        else -> "No matching pools. Try clearing the CEX volume limits."
-                    })
-                    if (result.total > 0) TextButton({ vm.filters.value = Filters() }) { Text("Clear filters") }
-                    else if (!watch) TextButton(settings) { Text("Scan settings") }
-                }
+        }
+        if (result.rows.isEmpty() && p == null && error == null) item("empty") {
+            Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(when {
+                    result.total > 0 -> "No matches for these filters."
+                    watch -> "Tap a star to save a market."
+                    scan == null -> "Tap Refresh to scan markets."
+                    else -> "No matching pools. Try clearing the CEX volume limits."
+                })
+                if (result.total > 0) TextButton({ vm.filters.value = Filters() }) { Text("Clear filters") }
+                else if (!watch && scan != null) TextButton(settings) { Text("Scan settings") }
             }
-            items(result.rows, key = { it.key }) { c ->
-                CoinCard(c, c.key in keys, c.observed != scan?.updated || error != null,
-                    onToggle = { vm.toggle(c) }, open = { open(c) })
-            }
+        }
+        items(result.rows, key = { it.key }) { c ->
+            CoinCard(c, c.key in keys, c.observed != scan?.updated || error != null,
+                onToggle = { vm.toggle(c) }, open = { open(c) })
         }
     }
 }

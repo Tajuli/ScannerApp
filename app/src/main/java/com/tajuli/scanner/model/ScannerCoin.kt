@@ -84,7 +84,7 @@ data class VolumeRange(val min: Double? = null, val max: Double? = null) {
 }
 
 data class Filters(
-    val search: String = "", val order: Order = Order.SCORE, val chain: Network? = null,
+    val search: String = "", val order: Order = Order.GAP, val chain: Network? = null,
     val dex: String = "", val minimum: Double? = null, val maximum: Double? = null,
     val liquidity: Double? = null, val volume: Double? = null, val score: Int = 0,
     val risk: Risk? = null, val gateMin: Double? = null, val gateMax: Double? = null,
