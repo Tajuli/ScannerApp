@@ -26,8 +26,7 @@ class HomeViewModel(
     val error = MutableStateFlow<String?>(null)
     val favorites = store.favorites.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val results = combine(store.scan, favorites, watch, filters, store.settings) { scan, saved, watching, f, settings ->
-        val limits = settings.gateRange
-        val rows = if (watching) saved else scan?.coins.orEmpty().filter { limits.accepts(it.gateVolume) }
+        val rows = if (watching) saved else scan?.coins.orEmpty().filter(settings::matches)
         Results(f.apply(rows), rows.size)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Results())
 

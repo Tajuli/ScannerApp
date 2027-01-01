@@ -20,7 +20,7 @@ object OpportunityCalculator {
         else if (liquidity < 10_000) put("Low liquidity", 35)
         if (volume == null || volume == 0.0) put("No confirmed DEX activity", 15)
         if (volume != null && liquidity != null && volume > liquidity * 20) put("Unusual turnover", 30)
-        if (gate == 0.0) put("No Gate volume, last trade may be stale", 30)
+        if (gate == 0.0) put("No CEX volume, last trade may be stale", 30)
         if (abs(gap) >= 80) put("Extreme gap", 35)
         if (transfer == Transfer.BLOCKED) put("Transfer restricted or delayed", 60)
         if (transfer == Transfer.UNKNOWN) put("Transfer unverified", 15)
@@ -28,7 +28,7 @@ object OpportunityCalculator {
         if (symbolConflict) put("Different pool symbol, check denomination", 60)
     }
 
-    // Indicative only. Gate top of book has no depth guarantee. DEX USD is a reference price.
+    // Indicative only. CEX top of book has no depth guarantee. DEX USD is a reference price.
     fun estimate(c: ScannerCoin, costs: Costs): Double? {
         if (c.transfer != Transfer.OPEN || costs.size <= 0 || (c.dexLiquidity ?: 0.0) <= 0 ||
             costs.feesPercent < 0 || costs.slippagePercent < 0 || costs.networkUsd < 0) return null

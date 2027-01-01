@@ -47,9 +47,10 @@ data class ScannerCoin(
     val bid: Double?, val ask: Double?, val dexPrice: Double, val dexLiquidity: Double?,
     val dexVolume24h: Double?, val dexChange: Double?, val gapPercent: Double,
     val score: Int, val risk: Int, val warnings: List<String>, val transfer: Transfer,
-    val listed: Long?, val observed: Long
+    val listed: Long?, val observed: Long, val source: Exchange? = null
 ) {
-    val key get() = "${chain.slug}:$contractAddress"
+    val exchange get() = source ?: Exchange.GATE
+    val key get() = exchange.key(chain, contractAddress)
     val riskLevel get() = when {
         risk >= 60 -> Risk.HIGH
         risk >= 30 -> Risk.ELEVATED
@@ -63,12 +64,12 @@ data class ScannerCoin(
     val ratio get() = dexVolume24h?.takeIf { it > 0 }?.let { dexLiquidity?.div(it) }?.takeIf { it.isFinite() }
     val dexUrl get() = "https://dexscreener.com/${chain.slug}/$pairAddress"
     val explorerUrl get() = "https://${chain.explorer}/token/$contractAddress"
-    val gateUrl get() = "https://www.gate.com/trade/$pair"
+    val marketUrl get() = exchange.tradeUrl(pair)
 }
 
 enum class Order(val title: String) {
     SCORE("Top score"), GAP("Highest gap"), LOW("Lowest gap"), LIQUIDITY("Liquidity"),
-    GATE("Gate volume"), DEX("DEX volume"), NAME("A to Z"), LISTED("Newest listing")
+    GATE("CEX volume"), DEX("DEX volume"), NAME("A to Z"), LISTED("Newest listing")
 }
 
 data class VolumeRange(val min: Double? = null, val max: Double? = null) {
@@ -113,7 +114,7 @@ data class Filters(
                 (minimum == null || c.gapPercent >= minimum) && (maximum == null || c.gapPercent <= maximum) &&
                 (liquidity == null || (c.dexLiquidity ?: -1.0) >= liquidity) &&
                 gateLimits.accepts(c.gateVolume) && dexLimits.accepts(c.dexVolume24h) &&
-                (query.isEmpty() || listOf(c.pair, c.name, c.chain.slug, c.chain.title, c.dexName,
+                (query.isEmpty() || listOf(c.pair, c.exchange.title, c.name, c.chain.slug, c.chain.title, c.dexName,
                     c.contractAddress, c.pairAddress).any { it.contains(query, true) })
         }.sortedWith(comparator.thenBy { it.key })
     }

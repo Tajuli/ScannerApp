@@ -25,8 +25,8 @@ import com.tajuli.scanner.viewmodel.HomeViewModel
 import java.util.Locale
 
 fun csv(rows: List<ScannerCoin>) = buildString {
-    appendLine("epoch_ms,pair,chain,contract,pool,dex,gate_usdt,dex_usd,gap_pct,gate_24h,dex_24h,liquidity,score,risk")
-    for (c in rows) appendLine(listOf(c.observed, c.pair, c.chain.slug, c.contractAddress, c.pairAddress,
+    appendLine("epoch_ms,cex,pair,chain,contract,pool,dex,cex_usdt,dex_usd,gap_pct,cex_24h,dex_24h,liquidity,score,risk")
+    for (c in rows) appendLine(listOf(c.observed, c.exchange.title, c.pair, c.chain.slug, c.contractAddress, c.pairAddress,
         c.dexName, c.gatePrice, c.dexPrice, c.gapPercent, c.gateVolume, c.dexVolume24h, c.dexLiquidity,
         c.score, c.risk).joinToString(",") {
             if (it !is String) it?.toString().orEmpty() else {
@@ -56,7 +56,7 @@ fun Details(c: ScannerCoin, saved: Boolean, vm: HomeViewModel, back: () -> Unit)
                 IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 Text(c.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 IconButton({
-                    val text = "${c.pair} · ${c.chain.title} · ${time(c.observed)}\nGate ${price(c.gatePrice)} · " +
+                    val text = "${c.pair} · ${c.chain.title} · ${time(c.observed)}\n${c.exchange.title} ${price(c.gatePrice)} · " +
                         "${c.dexName} ${price(c.dexPrice)} · Gap ${percent(c.gapPercent)}\n" +
                         "Risk ${c.risk}/100 · Indicative prices only\n${c.contractAddress}\n${c.dexUrl}"
                     launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
@@ -65,7 +65,7 @@ fun Details(c: ScannerCoin, saved: Boolean, vm: HomeViewModel, back: () -> Unit)
             }
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
-                    CoinCard(c, saved, c.observed != current?.updated || issue != null, { vm.toggle(c) }, fullContract = true) {
+                    CoinCard(c, saved, c.observed != current?.updated || issue != null || c.exchange !in config.exchanges, { vm.toggle(c) }, fullContract = true) {
                         launch(Intent(Intent.ACTION_VIEW, c.dexUrl.toUri()))
                     }
                 }
@@ -73,7 +73,7 @@ fun Details(c: ScannerCoin, saved: Boolean, vm: HomeViewModel, back: () -> Unit)
                     Text("Observed ${time(c.observed)}", style = MaterialTheme.typography.bodySmall)
                     Metric("Pool · ${c.dexName}", c.pairAddress)
                     Row {
-                        listOf("Gate" to c.gateUrl, "DexScreener" to c.dexUrl, "Explorer" to c.explorerUrl)
+                        listOf(c.exchange.title to c.marketUrl, "DexScreener" to c.dexUrl, "Explorer" to c.explorerUrl)
                             .forEach { (name, url) ->
                                 TextButton({ launch(Intent(Intent.ACTION_VIEW, url.toUri())) }) { Text(name) }
                             }
@@ -81,23 +81,23 @@ fun Details(c: ScannerCoin, saved: Boolean, vm: HomeViewModel, back: () -> Unit)
                 }
                 item {
                     Heading("Spread analysis")
-                    Text(if (c.gapPercent >= 0) "DEX above Gate · withdrawal ${c.transfer}"
-                        else "DEX below Gate · deposit ${c.transfer}")
-                    Text("Gate bid ${price(c.bid)}  /  ask ${price(c.ask)}")
-                    Text("Gate 24h change ${percent(c.gateChange)}")
+                    Text(if (c.gapPercent >= 0) "DEX above ${c.exchange.title} · withdrawal ${c.transfer}"
+                        else "DEX below ${c.exchange.title} · deposit ${c.transfer}")
+                    Text("${c.exchange.title} bid ${price(c.bid)}  /  ask ${price(c.ask)}")
+                    Text("${c.exchange.title} 24h change ${percent(c.gateChange)}")
                     Text("Liquidity / DEX volume  ${c.ratio?.let { "%.3g×".format(Locale.US, it) } ?: "UNKNOWN"}")
-                    c.listed?.let { Text("Gate buying opened ${time(it * 1000)}") }
+                    c.listed?.let { Text("${c.exchange.title} buying opened ${time(it * 1000)}") }
                     Text(if (estimate != null) "Estimated after costs  ${percent(estimate)}"
                         else "After costs UNKNOWN · needs cost settings, open transfer, quote and liquidity.",
                         fontWeight = FontWeight.SemiBold)
-                    Text("Gap uses Gate last as the denominator and assumes USDT ≈ USD. Estimates use Gate bid or ask and your costs. Depth, tax, timing and execution are unverified.",
+                    Text("Gap uses ${c.exchange.title} last as the denominator and assumes USDT ≈ USD. Estimates use ${c.exchange.title} bid or ask and your costs. Depth, tax, timing and execution are unverified.",
                         style = MaterialTheme.typography.bodySmall)
                 }
                 item {
                     Heading("Market risk · ${c.riskLevel}")
                     c.warnings.forEach { Text("• $it", color = trend(false)) }
-                    Text("Gate chain and base contract matched. Contract security, honeypot, buy/sell tax, liquidity lock and holder concentration are UNKNOWN.")
-                    Text("Score rewards absolute gap (40), low Gate volume (15), liquidity (25) and DEX volume (20), minus 40% of risk. A low risk score is no safety guarantee.",
+                    Text("${c.exchange.title} chain and base contract matched. Contract security, honeypot, buy/sell tax, liquidity lock and holder concentration are UNKNOWN.")
+                    Text("Score rewards absolute gap (40), low CEX volume (15), liquidity (25) and DEX volume (20), minus 40% of risk. A low risk score is no safety guarantee.",
                         style = MaterialTheme.typography.bodySmall)
                 }
                 item {
@@ -107,10 +107,10 @@ fun Details(c: ScannerCoin, saved: Boolean, vm: HomeViewModel, back: () -> Unit)
                     else {
                         Text("${time(pool.first().observed)} – ${time(pool.last().observed)}",
                             style = MaterialTheme.typography.bodySmall)
-                        Chart("Gate price", pool) { it.gatePrice }
+                        Chart("${c.exchange.title} price", pool) { it.gatePrice }
                         Chart("DEX price", pool) { it.dexPrice }
                         Chart("Liquidity", pool) { it.dexLiquidity }
-                        Chart("Gate 24h volume", pool) { it.gateVolume }
+                        Chart("${c.exchange.title} 24h volume", pool) { it.gateVolume }
                         Chart("DEX 24h volume", pool) { it.dexVolume24h }
                     }
                 }
@@ -159,11 +159,14 @@ private fun Chart(label: String, history: List<ScannerCoin>, get: (ScannerCoin) 
 fun ActivityPanel(vm: HomeViewModel, open: (ScannerCoin) -> Unit) {
     val recent by vm.store.recent.collectAsStateWithLifecycle(emptyList())
     val scan by vm.store.scan.collectAsStateWithLifecycle()
-    val top = remember(scan) { scan?.coins.orEmpty().sortedByDescending { it.gapPercent }.take(5) }
+    val config by vm.store.settings.collectAsStateWithLifecycle()
+    val top = remember(scan, config) {
+        scan?.coins.orEmpty().filter(config::matches).sortedByDescending { it.gapPercent }.take(5)
+    }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Heading("Latest scan")
-            Text("${scan?.scanned ?: 0} Gate markets · ${scan?.coins?.size ?: 0} matched pools")
+            Text("${scan?.scanned ?: 0} CEX markets · ${scan?.coins?.size ?: 0} matched quotes")
             Text("${scan?.ambiguous ?: 0} ambiguous contracts · ${scan?.failed ?: 0} failed checks")
             Heading("Highest gaps")
         }

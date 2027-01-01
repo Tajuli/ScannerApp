@@ -1,18 +1,25 @@
 package com.tajuli.scanner.data
 
 import com.tajuli.scanner.engine.Costs
+import com.tajuli.scanner.model.Exchange
 import com.tajuli.scanner.model.ScannerCoin
 import com.tajuli.scanner.model.VolumeRange
 import kotlin.math.abs
 
 data class Settings(
     val minVolume: Double? = null, val maxVolume: Double? = null,
+    val minDexVolume: Double? = null, val maxDexVolume: Double? = null,
+    val exchanges: Set<Exchange> = setOf(Exchange.GATE),
     val theme: String = "System",
     val alerts: Boolean = false, val watchedOnly: Boolean = true,
     val gap: Double? = 20.0, val score: Int? = 70, val liquidityChange: Double? = null,
     val spike: Double? = null, val costs: Costs? = null
 ) {
     val gateRange get() = VolumeRange(minVolume, maxVolume)
+    val dexRange get() = VolumeRange(minDexVolume, maxDexVolume)
+
+    fun matches(coin: ScannerCoin) = coin.exchange in exchanges &&
+        gateRange.accepts(coin.gateVolume) && dexRange.accepts(coin.dexVolume24h)
 }
 
 data class Decision(val state: AlertState, val message: String?)
@@ -34,5 +41,5 @@ fun decide(s: Settings, coin: ScannerCoin, previous: ScannerCoin?, last: AlertSt
     val sent = last?.sent ?: 0L
     val notify = fresh.isNotEmpty() && (sent == 0L || coin.observed - sent >= 900_000)
     return Decision(AlertState(coin.key, active.joinToString(","), if (notify) coin.observed else sent),
-        if (notify) "${coin.symbol} · ${coin.chain.title} · ${fresh.joinToString()}" else null)
+        if (notify) "${coin.exchange.title} · ${coin.symbol} · ${coin.chain.title} · ${fresh.joinToString()}" else null)
 }

@@ -22,6 +22,8 @@ object RetrofitClient {
             GsonBuilder().setStrictness(Strictness.STRICT).create()
         )).build()
 
+    val bitgetApi by lazy { retrofit("https://api.bitget.com/").create(BitgetApi::class.java) }
+    val htxApi by lazy { retrofit("https://api.htx.com/").create(HtxApi::class.java) }
     val gateApi by lazy { retrofit("https://api.gateio.ws/api/v4/").create(GateApi::class.java) }
     val dexApi by lazy { retrofit("https://api.dexscreener.com/").create(DexApi::class.java) }
 }

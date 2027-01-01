@@ -41,8 +41,30 @@ class MarketCardTest {
         compose.setContent {
             MaterialTheme { SettingsPanel(Settings(maxVolume = 1000.0)) { saved = it } }
         }
-        compose.onNodeWithText("1000.0").performTextClearance()
+        compose.onNodeWithText("1000.0").performScrollTo().performTextClearance()
         compose.onNodeWithText("Save settings").performScrollTo().assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(VolumeRange(), saved?.gateRange) }
+    }
+
+    @Test fun exchangeSelectionAndOptionalDexBoundsCanBeSaved() {
+        var saved: Settings? = null
+        compose.setContent {
+            MaterialTheme { SettingsPanel(Settings()) { saved = it } }
+        }
+        compose.onNodeWithText("Gate.io").performClick()
+        compose.onNodeWithText("Save settings").assertIsNotEnabled()
+        compose.onNodeWithText("Bitget").performScrollTo().performClick()
+        compose.onNodeWithText("HTX").performScrollTo().performClick()
+        val min = compose.onNodeWithText("Minimum DEX volume (optional)")
+        val max = compose.onNodeWithText("Maximum DEX volume (optional)")
+        min.performScrollTo().performTextReplacement("200")
+        max.performScrollTo().performTextReplacement("100")
+        compose.onNodeWithText("Save settings").assertIsNotEnabled()
+        max.performScrollTo().performTextReplacement("500")
+        compose.onNodeWithText("Save settings").performScrollTo().assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(VolumeRange(200.0, 500.0), saved?.dexRange)
+            assertEquals(setOf(Exchange.BITGET, Exchange.HTX), saved?.exchanges)
+        }
     }
 }

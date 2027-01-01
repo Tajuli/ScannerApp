@@ -52,30 +52,43 @@ internal class Pacer(private val interval: Long) {
 
 class ScannerRepository(
     private val gate: GateApi = RetrofitClient.gateApi,
-    private val dex: DexApi = RetrofitClient.dexApi
+    private val dex: DexApi = RetrofitClient.dexApi,
+    bitget: BitgetApi = RetrofitClient.bitgetApi,
+    htx: HtxApi = RetrofitClient.htxApi
 ) {
-    private val gatePacer = Pacer(75)
-    private val dexPacer = Pacer(260)
-    private var currencies: List<Currency> = emptyList()
-    private var markets: List<Market> = emptyList()
-    private var expires = 0L
-
-    suspend fun metadata(): Pair<List<Currency>, List<Market>> = coroutineScope {
-        if (currencies.isEmpty() || System.nanoTime() >= expires) {
-            val tokens = async { gatePacer.call { gate.getCurrencies() }.filterNotNull() }
-            val pairs = gatePacer.call { gate.getMarkets() }.filterNotNull()
-            val assets = tokens.await()
-            if (assets.none { it.currency != null } || pairs.none { it.id != null })
-                throw IOException("No Gate markets")
-            currencies = assets
-            markets = pairs
-            expires = System.nanoTime() + 300_000_000_000L
-        }
-        currencies to markets
+    private class Cache {
+        val pacer = Pacer(150)
+        var metadata: Pair<List<Currency>, List<Market>>? = null
+        var expires = 0L
     }
 
-    suspend fun tickers() = gatePacer.call { gate.getTickers() }.filterNotNull().also {
-        if (it.none { t -> t.currencyPair != null }) throw IOException("No Gate tickers")
+    private val feeds = mapOf(
+        Exchange.BITGET to SpotFeed(Exchange.BITGET, bitget::coins, bitget::symbols, bitget::tickers),
+        Exchange.HTX to SpotFeed(Exchange.HTX, htx::coins, htx::symbols, htx::tickers)
+    )
+    private val caches = Exchange.entries.associateWith { Cache() }
+    private val dexPacer = Pacer(260)
+
+    suspend fun metadata(venue: Exchange): Pair<List<Currency>, List<Market>> = coroutineScope {
+        val cache = caches.getValue(venue)
+        val current = cache.metadata
+        if (current != null && System.nanoTime() < cache.expires) return@coroutineScope current
+        val feed = feeds[venue]
+        val tokens = async {
+            cache.pacer.call { feed?.currencies() ?: gate.getCurrencies().filterNotNull() }
+        }
+        val pairs = cache.pacer.call { feed?.markets() ?: gate.getMarkets().filterNotNull() }
+        val assets = tokens.await()
+        if (assets.none { it.currency != null } || pairs.none { it.id != null })
+            throw IOException("No ${venue.title} markets")
+        cache.expires = System.nanoTime() + 300_000_000_000L
+        (assets to pairs).also { cache.metadata = it }
+    }
+
+    suspend fun tickers(venue: Exchange = Exchange.GATE) = caches.getValue(venue).pacer.call {
+        feeds[venue]?.tickers() ?: gate.getTickers().filterNotNull()
+    }.also {
+        if (it.none { t -> t.currencyPair != null }) throw IOException("No ${venue.title} tickers")
     }
 
     suspend fun pools(network: Network, addresses: List<String>) =

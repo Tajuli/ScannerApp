@@ -4,9 +4,10 @@ import com.tajuli.scanner.model.*
 
 internal data class Candidate(
     val network: Network, val address: String, val asset: Currency, val chain: Chain,
-    val market: Market, val ticker: Ticker, val volume: Double, val price: Double
+    val market: Market, val ticker: Ticker, val volume: Double, val price: Double,
+    val exchange: Exchange = Exchange.GATE
 ) {
-    val key get() = "${network.slug}:$address"
+    val key get() = exchange.key(network, address)
 }
 
 internal fun String?.number() = this?.toDoubleOrNull()?.takeIf { it.isFinite() }
@@ -30,7 +31,7 @@ internal object CoinMapper {
         val coinOff = if (positive) c.asset.withdrawDisabled else c.asset.depositDisabled
         val transfer = when {
             coinOff == true || chainOff == true || (positive && c.chain.delayed == true) -> Transfer.BLOCKED
-            chainOff == false && coinOff == false -> Transfer.OPEN
+            chainOff == false && (coinOff == false || c.exchange != Exchange.GATE) -> Transfer.OPEN
             else -> Transfer.UNKNOWN
         }
         val liquidity = pool.liquidity?.usd.amount()
@@ -46,6 +47,6 @@ internal object CoinMapper {
             c.ticker.highestBid.price(), c.ticker.lowestAsk.price(), dexPrice, liquidity, volume,
             pool.priceChange?.h24?.takeIf { it.isFinite() }, gap,
             OpportunityCalculator.score(gap, c.volume, liquidity, volume, risk), risk, flags.keys.toList(),
-            transfer, c.market.listed?.takeIf { it in 1..(observed / 1000) }, observed)
+            transfer, c.market.listed?.takeIf { it in 1..(observed / 1000) }, observed, c.exchange)
     }
 }

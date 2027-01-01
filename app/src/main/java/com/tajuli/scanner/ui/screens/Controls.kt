@@ -5,6 +5,8 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -37,9 +39,10 @@ fun <T> Choice(value: T, options: List<T>, title: (T) -> String, select: (T) -> 
 
 @Composable
 private fun Toggle(label: String, value: Boolean, set: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value, role = Role.Switch, onValueChange = set),
+        verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        Switch(value, set)
+        Switch(value, onCheckedChange = null)
     }
 }
 
@@ -113,13 +116,30 @@ fun SettingsPanel(initial: Settings, save: (Settings) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Markets", style = MaterialTheme.typography.titleMedium)
-        Text("CEX · Gate.io 24h volume (USDT)", style = MaterialTheme.typography.titleSmall)
-        Text("Leave either limit blank to skip it. Set maximum to 0 for zero volume only. Tap Refresh to fetch new quotes. Saved markets are included regardless of limits.",
+        Text("Spot exchanges", style = MaterialTheme.typography.titleSmall)
+        Text("Select one or more exchanges. Save, then tap Refresh on Scan or Watchlist.",
+            style = MaterialTheme.typography.bodySmall)
+        Exchange.entries.forEach { exchange ->
+            Toggle(exchange.title, exchange in draft.exchanges) { enabled ->
+                draft = draft.copy(exchanges = if (enabled) draft.exchanges + exchange else draft.exchanges - exchange)
+            }
+        }
+        if (draft.exchanges.isEmpty()) Text("Select at least one exchange.", color = MaterialTheme.colorScheme.error)
+        HorizontalDivider()
+        Text("CEX · 24h volume (USDT)", style = MaterialTheme.typography.titleSmall)
+        Text("Blank means no limit. Set maximum to 0 for zero volume only. Volume limits apply to Scan and alerts. Watchlist keeps saved markets.",
             style = MaterialTheme.typography.bodySmall)
         val floor = fields.number("Minimum volume (optional)", initial.minVolume)
         val cap = fields.number("Maximum volume (optional)", initial.maxVolume)
         val validRange = VolumeRange(floor, cap).valid
         if (!validRange) Text("Minimum exceeds maximum", color = MaterialTheme.colorScheme.error)
+        Text("DEX · 24h volume (USD)", style = MaterialTheme.typography.titleSmall)
+        Text("Applies to the selected pool. Unknown volume is excluded when either limit is set.",
+            style = MaterialTheme.typography.bodySmall)
+        val dexMin = fields.number("Minimum DEX volume (optional)", initial.minDexVolume)
+        val dexMax = fields.number("Maximum DEX volume (optional)", initial.maxDexVolume)
+        val validDexRange = VolumeRange(dexMin, dexMax).valid
+        if (!validDexRange) Text("DEX minimum exceeds maximum", color = MaterialTheme.colorScheme.error)
         Choice(draft.theme, listOf("System", "Light", "Dark"), { "Theme · $it" }) {
             draft = draft.copy(theme = it)
         }
@@ -149,10 +169,11 @@ fun SettingsPanel(initial: Settings, save: (Settings) -> Unit) {
         val network = fields.number("Withdrawal + network USD", initial.costs?.networkUsd)
         val costs = if (size != null && fee != null && slip != null && network != null)
             Costs(size, fee, slip, network) else null
-        val valid = validRange && fields.errors.values.none { it } &&
+        val valid = draft.exchanges.isNotEmpty() && validRange && validDexRange && fields.errors.values.none { it } &&
             (costs != null || listOfNotNull(size, fee, slip, network).isEmpty()) &&
             (!draft.alerts || listOfNotNull(gap, score, change, spike).isNotEmpty())
-        val result = draft.copy(minVolume = floor, maxVolume = cap, gap = gap, score = score?.toInt(),
+        val result = draft.copy(minVolume = floor, maxVolume = cap, minDexVolume = dexMin, maxDexVolume = dexMax,
+            gap = gap, score = score?.toInt(),
             liquidityChange = change, spike = spike, costs = costs)
         if (!valid) Text("Check the values, active rules and spread fields.", color = MaterialTheme.colorScheme.error)
         Button({ save(result); saved = true }, Modifier.fillMaxWidth(), enabled = valid) {

@@ -41,6 +41,7 @@ class MarketStore internal constructor(private val context: Context) {
     }
 
     fun configure(s: Settings) {
+        require(s.exchanges.isNotEmpty() && s.gateRange.valid && s.dexRange.valid)
         preferences.edit { putString("settings", gson.toJson(s)) }
         config.value = s
     }
@@ -56,8 +57,9 @@ class MarketStore internal constructor(private val context: Context) {
         try {
             status.value = Progress()
             val favorites = dao.keys().toSet()
-            val range = config.value.gateRange
-            val snapshot = engine.scan(range.max, favorites, range.min) { status.value = it }
+            val request = config.value
+            val range = request.gateRange
+            val snapshot = engine.scan(range.max, favorites, range.min, request.exchanges) { status.value = it }
             ensureActive()
             val s = config.value
             val rows = snapshot.coins.map { Sample(it.key, snapshot.updated, gson.toJson(it)) }
@@ -66,8 +68,7 @@ class MarketStore internal constructor(private val context: Context) {
                 val last = dao.alerts().associateBy { it.id }
                 val prior = if (s.spike != null || s.liquidityChange != null)
                     dao.latest().associateBy { it.id } else emptyMap()
-                val alertRange = s.gateRange
-                snapshot.coins.filter { it.key in favorites || (!s.watchedOnly && alertRange.accepts(it.gateVolume)) }
+                snapshot.coins.filter { s.matches(it) && (!s.watchedOnly || it.key in favorites) }
                     .map { decide(s, it, prior[it.key]?.let { row -> decode(row.snapshot) }, last[it.key]) }
             } else emptyList()
             db.withTransaction {

@@ -91,6 +91,7 @@ fun HomeScreen(viewModel: HomeViewModel) {
 @Composable
 private fun Markets(vm: HomeViewModel, keys: Set<String>, watch: Boolean, settings: () -> Unit,
                     open: (ScannerCoin) -> Unit) {
+    val config by vm.store.settings.collectAsStateWithLifecycle()
     val result by vm.results.collectAsStateWithLifecycle()
     val f by vm.filters.collectAsStateWithLifecycle()
     val scan by vm.store.scan.collectAsStateWithLifecycle()
@@ -104,7 +105,7 @@ private fun Markets(vm: HomeViewModel, keys: Set<String>, watch: Boolean, settin
     Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(f.search, { vm.filters.value = f.copy(search = it.take(150)) },
             Modifier.fillMaxWidth(), singleLine = true, shape = MaterialTheme.shapes.large,
-            placeholder = { Text("Symbol, chain, DEX or contract", maxLines = 1) },
+            placeholder = { Text("Symbol, CEX, DEX or contract", maxLines = 1) },
             leadingIcon = { Icon(Icons.Default.Search, null) },
             trailingIcon = if (f.search.isBlank()) null else ({
                 IconButton({ vm.filters.value = f.copy(search = "") }) { Icon(Icons.Default.Close, "Clear") }
@@ -127,16 +128,22 @@ private fun Markets(vm: HomeViewModel, keys: Set<String>, watch: Boolean, settin
         item("summary") {
             val current = scan
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(config.exchanges.joinToString("  ·  ") { it.title },
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 Text("${current?.scanned ?: 0} scanned   ·   ${result.rows.size} of ${result.total} ${if (watch) "saved" else "qualified"}",
                     style = MaterialTheme.typography.titleSmall)
                 Text(when {
                     p != null && p.total > 0 -> "Checking DEX contracts  ${p.done} / ${p.total}"
-                    p != null -> "Loading Gate markets…"
+                    p != null -> "Loading spot markets…"
                     current != null -> "Last scan  ${time(current.updated)}"
                     else -> "No completed scan"
                 }, style = MaterialTheme.typography.bodySmall)
                 val problem = error ?: current?.takeIf { it.failed > 0 }?.let {
                     "Partial scan · ${it.failed} contracts failed" + if (it.limited) " (rate limit)" else ""
+                }
+                if (current != null && current.unavailable.isNotEmpty()) {
+                    Text("Unavailable · " + current.unavailable.joinToString { it.title },
+                        color = MaterialTheme.colorScheme.error)
                 }
                 if (problem != null) {
                     Text(problem, color = MaterialTheme.colorScheme.error)
@@ -150,14 +157,14 @@ private fun Markets(vm: HomeViewModel, keys: Set<String>, watch: Boolean, settin
                     result.total > 0 -> "No matches for these filters."
                     watch -> "Tap a star to save a market."
                     scan == null -> "Tap Refresh to scan markets."
-                    else -> "No matching pools. Try clearing the CEX volume limits."
+                    else -> "No matching pools. Tap Refresh or check the CEX and DEX limits."
                 })
                 if (result.total > 0) TextButton({ vm.filters.value = Filters() }) { Text("Clear filters") }
                 else if (!watch && scan != null) TextButton(settings) { Text("Scan settings") }
             }
         }
         items(result.rows, key = { it.key }) { c ->
-            CoinCard(c, c.key in keys, c.observed != scan?.updated || error != null,
+            CoinCard(c, c.key in keys, c.observed != scan?.updated || error != null || c.exchange !in config.exchanges,
                 onToggle = { vm.toggle(c) }, open = { open(c) })
         }
     }

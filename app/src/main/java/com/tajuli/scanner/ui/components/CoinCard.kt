@@ -70,7 +70,7 @@ private fun quote(value: Double): String {
 @Composable
 fun MarketPrices(coin: ScannerCoin) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Metric("CEX price · Gate.io (USDT)", quote(coin.gatePrice),
+        Metric("CEX · ${coin.exchange.title} (USDT)", quote(coin.gatePrice),
             Modifier.weight(1f))
         Metric("DEX price · USD", quote(coin.dexPrice),
             Modifier.weight(1f))
