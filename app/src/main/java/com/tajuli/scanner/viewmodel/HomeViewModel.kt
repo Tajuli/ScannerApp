@@ -1,78 +1,83 @@
 package com.tajuli.scanner.viewmodel
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import com.tajuli.scanner.ScannerApplication
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.tajuli.scanner.model.ScannerCoin
-import com.tajuli.scanner.repository.ScannerRepository
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import com.tajuli.scanner.data.*
+import com.tajuli.scanner.engine.QuotePlan
+import com.tajuli.scanner.model.*
+import com.tajuli.scanner.repository.RateLimited
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import retrofit2.HttpException
+import java.io.IOException
 
-class HomeViewModel : ViewModel() {
+data class Results(val rows: List<ScannerCoin> = emptyList(), val total: Int = 0, val priceOnly: Int = 0)
 
-    private val repository = ScannerRepository()
+class HomeViewModel(
+    application: Application,
+    private val requestScan: suspend (QuotePlan) -> Unit
+) : AndroidViewModel(application) {
+    constructor(application: Application) : this(application, (application as ScannerApplication).markets::refresh)
 
-    private val _coins =
-        MutableStateFlow<List<ScannerCoin>>(emptyList())
-    val coins: StateFlow<List<ScannerCoin>>
-        = _coins.asStateFlow()
+    val store = (application as ScannerApplication).markets
+    val filters = MutableStateFlow(Filters())
+    val watch = MutableStateFlow(false)
+    val error = MutableStateFlow<String?>(null)
+    val favorites = store.favorites.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val results = combine(store.scan, favorites, watch, filters, store.settings) { scan, saved, watching, f, settings ->
+        val rows = if (watching) saved else scan?.coins.orEmpty().filter(settings::matches)
+        val matches = f.apply(rows, watching)
+        Results(matches, rows.size, rows.count { !it.hasOpenRoute })
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Results())
 
-    private val _loading =
-        MutableStateFlow(false)
-    val loading: StateFlow<Boolean>
-        = _loading.asStateFlow()
-
-    private val _status =
-        MutableStateFlow("Press Refresh")
-    val status: StateFlow<String>
-        = _status.asStateFlow()
-
-    fun refresh() {
-
+    fun toggle(c: ScannerCoin) {
         viewModelScope.launch {
-
             try {
-
-                _loading.value = true
-                _status.value = "Downloading Gate.io data..."
-
-                val currencies =
-                    repository.getCurrencies()
-
-                val tickers =
-                    repository.getLowVolumeTickers()
-
-                _status.value =
-                    "Found ${tickers.size} low volume coins"
-
-                /*
-                 * Part-4 এ এখানে
-                 * DEX scan হবে
-                 */
-
-                _coins.value = emptyList()
-
-                _status.value =
-                    "Ready (${tickers.size} coins)"
-
+                store.favorite(c, favorites.value.none { it.key == c.key })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                error.value = "Couldn't update the watchlist."
             }
-
-            catch (e: Exception) {
-
-                _status.value =
-                    e.message ?: "Unknown Error"
-
-            }
-
-            finally {
-
-                _loading.value = false
-
-            }
-
         }
-
     }
 
+    init {
+        // Opening the app only reads the last local snapshot.
+        if (store.scan.value == null) viewModelScope.launch {
+            try {
+                store.restore()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (store.scan.value == null) error.value = "Could not load the saved scan."
+            }
+        }
+    }
+
+    private var activeScan: Job? = null
+
+    fun refresh() = start(null)
+    fun refreshQuote(key: String, manualFee: String?) = start(key, manualFee)
+
+    private fun start(key: String?, manualFee: String? = null) {
+        if (activeScan?.isActive == true) return
+        activeScan = viewModelScope.launch {
+            error.value = null
+            try {
+                requestScan(QuotePlan(filters.value, watch.value, key, manualFee))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error.value = when (e) {
+                    is RateLimited -> "API rate limit reached. Wait before refreshing."
+                    is HttpException -> "Market service returned HTTP ${e.code()}."
+                    is IOException -> "Market data unavailable. Check your connection."
+                    else -> "Could not read market data or local storage."
+                }
+            }
+        }
+    }
 }

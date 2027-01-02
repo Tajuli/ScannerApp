@@ -1,20 +1,10 @@
 package com.tajuli.scanner.api
 
-import com.tajuli.scanner.model.DexResponse
+import com.tajuli.scanner.model.DexPair
 import retrofit2.http.GET
 import retrofit2.http.Path
 
 interface DexApi {
-
-    /**
-     * Search all DEX pairs by contract address
-     *
-     * Example:
-     * https://api.dexscreener.com/latest/dex/tokens/0x....
-     */
-    @GET("dex/tokens/{contract}")
-    suspend fun getTokenInfo(
-        @Path("contract") contract: String
-    ): DexResponse
-
+    @GET("tokens/v1/{chain}/{addresses}")
+    suspend fun pools(@Path("chain") chain: String, @Path("addresses") addresses: String): List<DexPair?>
 }

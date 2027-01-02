@@ -1,54 +1,40 @@
 package com.tajuli.scanner.engine
 
-import kotlin.math.max
-import kotlin.math.min
+import com.tajuli.scanner.model.*
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+data class Costs(val size: Double, val feesPercent: Double, val slippagePercent: Double, val networkUsd: Double)
 
 object OpportunityCalculator {
+    fun score(gap: Double, gate: Double, liquidity: Double?, volume: Double?, risk: Int): Int {
+        val raw = abs(gap).coerceAtMost(40.0) + 15.0 / (1 + gate / 1000) +
+            ((liquidity ?: 0.0) / 4000).coerceAtMost(25.0) +
+            ((volume ?: 0.0) / 5000).coerceAtMost(20.0)
+        return (raw - risk * 0.4).roundToInt().coerceIn(0, 100)
+    }
 
-    /**
-     * Returns a score between 0 and 100.
-     */
-    fun calculateScore(
-        gapPercent: Double,
-        gateVolume: Double,
-        dexLiquidity: Double,
-        dexVolume24h: Double
-    ): Int {
+    fun risks(gap: Double, gate: Double, liquidity: Double?, volume: Double?,
+              transfer: Transfer, special: Boolean, symbolConflict: Boolean) = buildMap {
+        if (liquidity == null) put("Unknown liquidity", 35)
+        else if (liquidity < 10_000) put("Low liquidity", 35)
+        if (volume == null || volume == 0.0) put("No confirmed DEX activity", 15)
+        if (volume != null && liquidity != null && volume > liquidity * 20) put("Unusual turnover", 30)
+        if (gate == 0.0) put("No CEX volume, last trade may be stale", 30)
+        if (abs(gap) >= 80) put("Extreme gap", 35)
+        if (transfer == Transfer.BLOCKED) put("Transfer restricted or delayed", 60)
+        if (transfer == Transfer.UNKNOWN) put("Transfer unverified", 15)
+        if (special) put("CEX special treatment", 30)
+        if (symbolConflict) put("Different pool symbol, check denomination", 60)
+    }
 
-        var score = 0.0
-
-        // Price gap (0 - 50)
-        score += min(gapPercent, 100.0) * 0.5
-
-        // Lower Gate volume = higher score (0 - 20)
-        score += when {
-            gateVolume < 100 -> 20
-            gateVolume < 500 -> 15
-            gateVolume < 1000 -> 10
-            gateVolume < 5000 -> 5
-            else -> 0
-        }
-
-        // DEX Liquidity (0 - 15)
-        score += when {
-            dexLiquidity > 1_000_000 -> 15
-            dexLiquidity > 250_000 -> 12
-            dexLiquidity > 100_000 -> 10
-            dexLiquidity > 50_000 -> 7
-            dexLiquidity > 10_000 -> 4
-            else -> 0
-        }
-
-        // DEX Volume (0 - 15)
-        score += when {
-            dexVolume24h > 2_000_000 -> 15
-            dexVolume24h > 500_000 -> 12
-            dexVolume24h > 100_000 -> 10
-            dexVolume24h > 25_000 -> 7
-            dexVolume24h > 5_000 -> 4
-            else -> 0
-        }
-
-        return max(0, min(score.toInt(), 100))
+    // Indicative only. CEX top of book has no depth guarantee. DEX USD is a reference price.
+    fun estimate(c: ScannerCoin, costs: Costs): Double? {
+        if (!c.hasOpenRoute || costs.size <= 0 || (c.dexLiquidity ?: 0.0) <= 0 ||
+            costs.feesPercent < 0 || costs.slippagePercent < 0 || costs.networkUsd < 0) return null
+        val multiple = if (c.quoteSide == QuoteSide.ASK) c.dexPrice / (c.ask ?: return null)
+            else (c.bid ?: return null) / c.dexPrice
+        return ((multiple - 1) * 100 - costs.feesPercent - costs.slippagePercent -
+            costs.networkUsd / costs.size * 100).takeIf { it.isFinite() }
     }
 }
