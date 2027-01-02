@@ -54,11 +54,14 @@ class ScannerRepository(
     private val gate: GateApi = RetrofitClient.gateApi,
     private val dex: DexApi = RetrofitClient.dexApi,
     bitget: BitgetApi = RetrofitClient.bitgetApi,
-    htx: HtxApi = RetrofitClient.htxApi
+    htx: HtxApi = RetrofitClient.htxApi,
+    private val mexc: MexcApi = RetrofitClient.mexcApi,
+    private val kucoin: KucoinApi = RetrofitClient.kucoinApi,
+    private val session: MexcSession = MexcSession()
 ) {
     private class Cache {
         val pacer = Pacer(150)
-        var metadata: Pair<List<Currency>, List<Market>>? = null
+        var markets: List<Market>? = null
         var expires = 0L
     }
 
@@ -71,22 +74,51 @@ class ScannerRepository(
 
     suspend fun metadata(venue: Exchange): Pair<List<Currency>, List<Market>> = coroutineScope {
         val cache = caches.getValue(venue)
-        val current = cache.metadata
-        if (current != null && System.nanoTime() < cache.expires) return@coroutineScope current
-        val feed = feeds[venue]
-        val tokens = async {
-            cache.pacer.call { feed?.currencies() ?: gate.getCurrencies().filterNotNull() }
+        if (venue == Exchange.MEXC) {
+            val info = cache.pacer.call { mexc.exchangeInfo() }
+                .symbols.orEmpty().filterNotNull().filter { it.tradable() }
+            val markets = info.map { row ->
+                Market("${row.baseAsset}_USDT", row.baseAsset, "USDT", "tradable",
+                    row.firstOpenTime?.div(1000), row.st)
+            }
+            val assets = if (session.active) cache.pacer.call { session.currencies(mexc) }
+                else info.mapNotNull(::publicAsset)
+            if (markets.isEmpty() || assets.isEmpty()) throw IOException("No confirmed MEXC networks")
+            return@coroutineScope assets to markets
         }
-        val pairs = cache.pacer.call { feed?.markets() ?: gate.getMarkets().filterNotNull() }
+        // Cache pair definitions only. Deposit/withdraw switches can change between manual scans.
+        val tokens = async {
+            cache.pacer.call {
+                when (venue) {
+                    Exchange.GATE -> gate.getCurrencies().filterNotNull()
+                    Exchange.KUCOIN -> kucoin.assets()
+                    else -> feeds.getValue(venue).currencies()
+                }
+            }
+        }
+        val pairs = cache.markets?.takeIf { System.nanoTime() < cache.expires } ?: cache.pacer.call {
+            when (venue) {
+                Exchange.GATE -> gate.getMarkets().filterNotNull()
+                Exchange.KUCOIN -> kucoin.markets()
+                else -> feeds.getValue(venue).markets()
+            }
+        }.also {
+            if (it.none { row -> row.id != null }) throw IOException("No ${venue.title} markets")
+            cache.expires = System.nanoTime() + 300_000_000_000L
+            cache.markets = it
+        }
         val assets = tokens.await()
-        if (assets.none { it.currency != null } || pairs.none { it.id != null })
-            throw IOException("No ${venue.title} markets")
-        cache.expires = System.nanoTime() + 300_000_000_000L
-        (assets to pairs).also { cache.metadata = it }
+        if (assets.none { it.currency != null }) throw IOException("No ${venue.title} assets")
+        assets to pairs
     }
 
     suspend fun tickers(venue: Exchange = Exchange.GATE) = caches.getValue(venue).pacer.call {
-        feeds[venue]?.tickers() ?: gate.getTickers().filterNotNull()
+        when (venue) {
+            Exchange.GATE -> gate.getTickers().filterNotNull()
+            Exchange.KUCOIN -> kucoin.tickers()
+            Exchange.MEXC -> mexc.tickers()
+            else -> feeds.getValue(venue).tickers()
+        }
     }.also {
         if (it.none { t -> t.currencyPair != null }) throw IOException("No ${venue.title} tickers")
     }

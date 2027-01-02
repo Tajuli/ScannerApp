@@ -24,7 +24,7 @@ object OpportunityCalculator {
         if (abs(gap) >= 80) put("Extreme gap", 35)
         if (transfer == Transfer.BLOCKED) put("Transfer restricted or delayed", 60)
         if (transfer == Transfer.UNKNOWN) put("Transfer unverified", 15)
-        if (special) put("Gate special treatment", 30)
+        if (special) put("CEX special treatment", 30)
         if (symbolConflict) put("Different pool symbol, check denomination", 60)
     }
 

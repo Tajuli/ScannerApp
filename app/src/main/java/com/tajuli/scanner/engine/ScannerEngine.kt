@@ -44,7 +44,11 @@ class ScannerEngine(private val repository: ScannerRepository) {
         }
         if (scanned == 0) throw IOException("No comparable ${venue.title} markets")
         val groups = candidates.groupBy { it.key }
-        val unique = groups.values.filter { group -> group.all { it.market.id == group.first().market.id } }
+        // Conflicting transfer flags for the same route must not depend on API row order.
+        val unique = groups.values.filter { group ->
+            val first = group.first()
+            group.all { it.market.id == first.market.id && it.chain.copy(name = first.chain.name) == first.chain }
+        }
         Listings(scanned, unique.map { it.first() }, groups.size - unique.size)
     }
 

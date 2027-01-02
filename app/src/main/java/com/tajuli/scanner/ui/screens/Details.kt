@@ -25,10 +25,10 @@ import com.tajuli.scanner.viewmodel.HomeViewModel
 import java.util.Locale
 
 fun csv(rows: List<ScannerCoin>) = buildString {
-    appendLine("epoch_ms,cex,pair,chain,contract,pool,dex,cex_usdt,dex_usd,gap_pct,cex_24h,dex_24h,liquidity,score,risk")
+    appendLine("epoch_ms,cex,pair,chain,contract,pool,dex,cex_usdt,dex_usd,gap_pct,cex_24h,dex_24h,liquidity,score,risk,deposit,withdrawal")
     for (c in rows) appendLine(listOf(c.observed, c.exchange.title, c.pair, c.chain.slug, c.contractAddress, c.pairAddress,
         c.dexName, c.gatePrice, c.dexPrice, c.gapPercent, c.gateVolume, c.dexVolume24h, c.dexLiquidity,
-        c.score, c.risk).joinToString(",") {
+        c.score, c.risk, c.deposit, c.withdrawal).joinToString(",") {
             if (it !is String) it?.toString().orEmpty() else {
                 val text = it.replace('"'.toString(), "\"\"").replace(Regex("[\\p{Cntrl}]"), " ").trim()
                 val prefix = if (text.firstOrNull() in listOf('=', '+', '-', '@')) "'" else ""
@@ -58,6 +58,7 @@ fun Details(c: ScannerCoin, saved: Boolean, vm: HomeViewModel, back: () -> Unit)
                 IconButton({
                     val text = "${c.pair} · ${c.chain.title} · ${time(c.observed)}\n${c.exchange.title} ${price(c.gatePrice)} · " +
                         "${c.dexName} ${price(c.dexPrice)} · Gap ${percent(c.gapPercent)}\n" +
+                        "Deposit ${c.deposit} · Withdraw ${c.withdrawal}\n" +
                         "Risk ${c.risk}/100 · Indicative prices only\n${c.contractAddress}\n${c.dexUrl}"
                     launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
                         .putExtra(Intent.EXTRA_TEXT, text), "Share market"))
@@ -78,6 +79,12 @@ fun Details(c: ScannerCoin, saved: Boolean, vm: HomeViewModel, back: () -> Unit)
                                 TextButton({ launch(Intent(Intent.ACTION_VIEW, url.toUri())) }) { Text(name) }
                             }
                     }
+                }
+                item {
+                    Heading("Transfer route · ${c.chain.title}")
+                    Text("${c.exchange.title} spot price compared with the ${c.chain.title} pool for this contract.")
+                    Text("Status at scan time. BLOCKED includes delayed withdrawals. UNKNOWN means the exchange did not confirm availability. Check the exchange before transferring.",
+                        style = MaterialTheme.typography.bodySmall)
                 }
                 item {
                     Heading("Spread analysis")

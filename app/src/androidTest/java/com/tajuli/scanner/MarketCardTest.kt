@@ -27,6 +27,9 @@ class MarketCardTest {
         }
         compose.onNodeWithText("0.00001234", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("0.00002345", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Matched network · Solana").assertExists()
+        compose.onNodeWithText("Deposit · UNKNOWN").assertExists()
+        compose.onNodeWithText("Withdraw · UNKNOWN").assertExists()
         compose.onNodeWithText("Copy contract").performClick()
         compose.runOnIdle {
             val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -55,6 +58,8 @@ class MarketCardTest {
         compose.onNodeWithText("Save settings").assertIsNotEnabled()
         compose.onNodeWithText("Bitget").performScrollTo().performClick()
         compose.onNodeWithText("HTX").performScrollTo().performClick()
+        compose.onNodeWithText("MEXC").performScrollTo().performClick()
+        compose.onNodeWithText("KuCoin").performScrollTo().performClick()
         val min = compose.onNodeWithText("Minimum DEX volume (optional)")
         val max = compose.onNodeWithText("Maximum DEX volume (optional)")
         min.performScrollTo().performTextReplacement("200")
@@ -64,7 +69,7 @@ class MarketCardTest {
         compose.onNodeWithText("Save settings").performScrollTo().assertIsEnabled().performClick()
         compose.runOnIdle {
             assertEquals(VolumeRange(200.0, 500.0), saved?.dexRange)
-            assertEquals(setOf(Exchange.BITGET, Exchange.HTX), saved?.exchanges)
+            assertEquals(setOf(Exchange.BITGET, Exchange.HTX, Exchange.MEXC, Exchange.KUCOIN), saved?.exchanges)
         }
     }
 }

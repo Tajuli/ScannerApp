@@ -17,7 +17,16 @@ private fun Double?.amount() = this?.takeIf { it.isFinite() && it >= 0 }
 internal object CoinMapper {
     private val poolId = Regex("[A-Za-z0-9_-]{1,180}")
 
+    private fun route(c: Candidate, globalOff: Boolean?, chainOff: Boolean?, delayed: Boolean = false) = when {
+        globalOff == true || chainOff == true || delayed -> Transfer.BLOCKED
+        chainOff == false && (globalOff == false || c.exchange != Exchange.GATE) -> Transfer.OPEN
+        else -> Transfer.UNKNOWN
+    }
+
     fun map(c: Candidate, pairs: List<DexPair>, observed: Long): ScannerCoin? {
+        // Recheck the original CEX route at the price boundary, even for a shared DEX batch.
+        if (c.exchange.network(c.chain.name) != c.network ||
+            c.network.normalize(c.chain.contractAddress) != c.address) return null
         val pool = pairs.asSequence().filter {
             it.chainId == c.network.slug && c.network.normalize(it.baseToken?.address) == c.address &&
                 poolId.matches(it.pairAddress.orEmpty()) && it.priceUsd.price() != null
@@ -26,14 +35,10 @@ internal object CoinMapper {
         val dexPrice = pool.priceUsd.price() ?: return null
         val gap = (dexPrice / c.price - 1) * 100
         if (!gap.isFinite()) return null
-        val positive = gap >= 0
-        val chainOff = if (positive) c.chain.withdrawDisabled else c.chain.depositDisabled
-        val coinOff = if (positive) c.asset.withdrawDisabled else c.asset.depositDisabled
-        val transfer = when {
-            coinOff == true || chainOff == true || (positive && c.chain.delayed == true) -> Transfer.BLOCKED
-            chainOff == false && (coinOff == false || c.exchange != Exchange.GATE) -> Transfer.OPEN
-            else -> Transfer.UNKNOWN
-        }
+        val deposit = route(c, c.asset.depositDisabled, c.chain.depositDisabled)
+        val withdrawal = route(c, c.asset.withdrawDisabled, c.chain.withdrawDisabled,
+            c.chain.delayed == true || c.asset.withdrawDelayed == true)
+        val transfer = if (gap >= 0) withdrawal else deposit
         val liquidity = pool.liquidity?.usd.amount()
         val volume = pool.volume?.h24.amount()
         val symbol = c.market.base ?: return null
@@ -47,6 +52,6 @@ internal object CoinMapper {
             c.ticker.highestBid.price(), c.ticker.lowestAsk.price(), dexPrice, liquidity, volume,
             pool.priceChange?.h24?.takeIf { it.isFinite() }, gap,
             OpportunityCalculator.score(gap, c.volume, liquidity, volume, risk), risk, flags.keys.toList(),
-            transfer, c.market.listed?.takeIf { it in 1..(observed / 1000) }, observed, c.exchange)
+            transfer, c.market.listed?.takeIf { it in 1..(observed / 1000) }, observed, c.exchange, deposit, withdrawal)
     }
 }

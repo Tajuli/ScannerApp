@@ -28,8 +28,9 @@ class ScannerTest {
 
     private class Gate(val coins: List<Currency>, val markets: List<Market>, val quotes: List<Ticker>) : GateApi {
         var calls = 0
+        var pairs = 0
         override suspend fun getCurrencies() = coins.also { calls++ }
-        override suspend fun getMarkets() = markets
+        override suspend fun getMarkets() = markets.also { pairs++ }
         override suspend fun getTickers() = quotes
     }
     private val gate = Gate(listOf(asset), listOf(market), listOf(ticker))
@@ -112,13 +113,14 @@ class ScannerTest {
         assertEquals(listOf(low), Filters(maximum = 0.0).apply(rows))
     }
 
-    @Test fun watchlistOverridesCapAndCacheReusesMetadata() = runBlocking {
+    @Test fun watchlistOverridesCapAndOnlyPairsAreCached() = runBlocking {
         val g = Gate(listOf(asset), listOf(market), listOf(ticker.copy(quoteVolume = "2000")))
         val engine = scanner(g)
         assertTrue(engine.scan(0.0).coins.isEmpty())
         val saved = engine.scan(0.0, setOf(coin.key)).coins.single()
         assertEquals(coin.key, saved.key)
-        assertEquals(1, g.calls)
+        assertEquals(2, g.calls)
+        assertEquals(1, g.pairs)
         assertEquals(saved, Gson().fromJson(Gson().toJson(saved), ScannerCoin::class.java))
     }
 
@@ -254,5 +256,21 @@ class ScannerTest {
 
     @Test fun csvEscapesFormulas() {
         assertTrue(csv(listOf(coin.copy(dexName = "=SUM(1,2)"))).contains("\"'=SUM(1,2)\""))
+    }
+
+    @Test fun gateOverridesAndUnknownFlagsDoNotBecomeOpen() {
+        val unknown = CoinMapper.map(candidate.copy(chain = chain.copy(depositDisabled = null, delayed = true)),
+            listOf(pool), 1)!!
+        assertEquals(Transfer.UNKNOWN, unknown.deposit)
+        assertEquals(Transfer.BLOCKED, unknown.withdrawal)
+        val blocked = CoinMapper.map(candidate.copy(asset = asset.copy(depositDisabled = true, withdrawDelayed = true)),
+            listOf(pool), 1)!!
+        assertEquals(Transfer.BLOCKED, blocked.deposit)
+        assertEquals(Transfer.BLOCKED, blocked.withdrawal)
+        assertTrue(Filters(openRouteOnly = true).apply(listOf(unknown, blocked)).isEmpty())
+        assertFalse(coin.labels.contains("HOT"))
+        assertNull(CoinMapper.map(candidate.copy(chain = chain.copy(name = "BSC")), listOf(pool), 1))
+        assertNull(CoinMapper.map(candidate.copy(chain = chain.copy(contractAddress = "0x" + "cd".repeat(20))),
+            listOf(pool), 1))
     }
 }

@@ -22,7 +22,8 @@ data class Currency(
     val depositDisabled: Boolean? = null,
 
     @SerializedName("chains")
-    val chains: List<Chain?>? = null
+    val chains: List<Chain?>? = null,
+    @SerializedName("withdraw_delayed") val withdrawDelayed: Boolean? = null
 
 )
 

@@ -47,8 +47,12 @@ data class ScannerCoin(
     val bid: Double?, val ask: Double?, val dexPrice: Double, val dexLiquidity: Double?,
     val dexVolume24h: Double?, val dexChange: Double?, val gapPercent: Double,
     val score: Int, val risk: Int, val warnings: List<String>, val transfer: Transfer,
-    val listed: Long?, val observed: Long, val source: Exchange? = null
+    val listed: Long?, val observed: Long, val source: Exchange? = null,
+    private val depositState: Transfer? = null, private val withdrawalState: Transfer? = null
 ) {
+    // Old Room snapshots only have the directional transfer field.
+    val deposit get() = depositState ?: Transfer.UNKNOWN
+    val withdrawal get() = withdrawalState ?: Transfer.UNKNOWN
     val exchange get() = source ?: Exchange.GATE
     val key get() = exchange.key(chain, contractAddress)
     val riskLevel get() = when {
@@ -59,7 +63,8 @@ data class ScannerCoin(
     val labels get() = buildList {
         if (riskLevel == Risk.HIGH) add("HIGH RISK")
         if (abs(gapPercent) >= 20) add("HIGH GAP")
-        add(if (score >= 70 && riskLevel != Risk.HIGH && transfer == Transfer.OPEN) "HOT" else "WATCH")
+        add(if (score >= 70 && riskLevel != Risk.HIGH && gateVolume > 0 &&
+            (if (gapPercent >= 0) withdrawal else deposit) == Transfer.OPEN) "HOT" else "WATCH")
     }
     val ratio get() = dexVolume24h?.takeIf { it > 0 }?.let { dexLiquidity?.div(it) }?.takeIf { it.isFinite() }
     val dexUrl get() = "https://dexscreener.com/${chain.slug}/$pairAddress"
@@ -89,7 +94,7 @@ data class Filters(
     val dex: String = "", val minimum: Double? = null, val maximum: Double? = null,
     val liquidity: Double? = null, val volume: Double? = null, val score: Int = 0,
     val risk: Risk? = null, val gateMin: Double? = null, val gateMax: Double? = null,
-    val dexMax: Double? = null
+    val dexMax: Double? = null, val openRouteOnly: Boolean = false
 ) {
     val gateRange get() = VolumeRange(gateMin, gateMax)
     val dexRange get() = VolumeRange(volume, dexMax)
@@ -109,7 +114,8 @@ data class Filters(
             Order.LISTED -> compareByDescending { it.listed }
         }
         return coins.filter { c ->
-            (chain == null || c.chain == chain) && (risk == null || risk == c.riskLevel) &&
+            (!openRouteOnly || (if (c.gapPercent >= 0) c.withdrawal else c.deposit) == Transfer.OPEN) &&
+                (chain == null || c.chain == chain) && (risk == null || risk == c.riskLevel) &&
                 c.dexName.contains(dex.trim(), true) && c.score >= score &&
                 (minimum == null || c.gapPercent >= minimum) && (maximum == null || c.gapPercent <= maximum) &&
                 (liquidity == null || (c.dexLiquidity ?: -1.0) >= liquidity) &&

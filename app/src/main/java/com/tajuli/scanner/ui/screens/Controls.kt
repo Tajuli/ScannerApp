@@ -75,6 +75,9 @@ fun FilterDialog(initial: Filters, dismiss: () -> Unit, apply: (Filters) -> Unit
             Choice(draft.risk, listOf(null) + Risk.entries, { it?.name ?: "All risk levels" }) {
                 draft = draft.copy(risk = it)
             }
+            Toggle("Open transfer route only", draft.openRouteOnly) { draft = draft.copy(openRouteOnly = it) }
+            Text("Positive gap needs CEX withdrawal. Negative gap needs CEX deposit.",
+                style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(draft.dex, { draft = draft.copy(dex = it) }, Modifier.fillMaxWidth(),
                 singleLine = true, label = { Text("DEX name") })
             val min = fields.number("Minimum signed gap %", initial.minimum, -100.0)
@@ -104,7 +107,7 @@ fun FilterDialog(initial: Filters, dismiss: () -> Unit, apply: (Filters) -> Unit
 }
 
 @Composable
-fun SettingsPanel(initial: Settings, save: (Settings) -> Unit) {
+fun SettingsPanel(initial: Settings, mexc: com.tajuli.scanner.api.MexcSession? = null, save: (Settings) -> Unit) {
     val context = LocalContext.current
     val fields = remember { Fields() }
     var draft by remember { mutableStateOf(initial) }
@@ -123,6 +126,11 @@ fun SettingsPanel(initial: Settings, save: (Settings) -> Unit) {
             Toggle(exchange.title, exchange in draft.exchanges) { enabled ->
                 draft = draft.copy(exchanges = if (enabled) draft.exchanges + exchange else draft.exchanges - exchange)
             }
+        }
+        if (Exchange.MEXC in draft.exchanges) {
+            Text("MEXC public mode covers a limited set of confirmed contracts. Transfer status is UNKNOWN without read-only access.",
+                style = MaterialTheme.typography.bodySmall)
+            if (mexc != null) MexcAccess(mexc)
         }
         if (draft.exchanges.isEmpty()) Text("Select at least one exchange.", color = MaterialTheme.colorScheme.error)
         HorizontalDivider()

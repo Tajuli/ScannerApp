@@ -112,7 +112,7 @@ fun CoinCard(coin: ScannerCoin, saved: Boolean, stale: Boolean, onToggle: () -> 
                 Column(Modifier.weight(1f)) {
                     Text(coin.pair.replace("_", "/"), style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold)
-                    Text("${coin.chain.title} · ${coin.dexName}", style = MaterialTheme.typography.bodySmall,
+                    Text("${coin.exchange.title} ↔ ${coin.dexName}", style = MaterialTheme.typography.bodySmall,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Text(percent(coin.gapPercent), color = trend(coin.gapPercent >= 0),
@@ -125,6 +125,12 @@ fun CoinCard(coin: ScannerCoin, saved: Boolean, stale: Boolean, onToggle: () -> 
                 Metric("CEX vol · 24h", usd(coin.gateVolume), Modifier.weight(1f))
                 Metric("DEX vol · 24h", usd(coin.dexVolume24h), Modifier.weight(1f))
                 Metric("Liquidity", usd(coin.dexLiquidity), Modifier.weight(0.85f))
+            }
+            HorizontalDivider()
+            Text("Matched network · ${coin.chain.title}", style = MaterialTheme.typography.labelMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RouteStatus("Deposit", coin.deposit, Modifier.weight(1f))
+                RouteStatus("Withdraw", coin.withdrawal, Modifier.weight(1f))
             }
             ContractRow(coin.contractAddress, fullContract)
             HorizontalDivider()
@@ -139,4 +145,14 @@ fun CoinCard(coin: ScannerCoin, saved: Boolean, stale: Boolean, onToggle: () -> 
             if (stale) Text("Saved quote · ${time(coin.observed)}", style = MaterialTheme.typography.labelSmall)
         }
     }
+}
+
+@Composable
+private fun RouteStatus(label: String, state: Transfer, modifier: Modifier) {
+    val color = when (state) {
+        Transfer.OPEN -> trend(true)
+        Transfer.BLOCKED -> trend(false)
+        Transfer.UNKNOWN -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Text("$label · $state", modifier, color = color, style = MaterialTheme.typography.labelMedium)
 }

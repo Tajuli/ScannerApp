@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import androidx.room.Room
 import androidx.room.withTransaction
 import com.google.gson.Gson
+import com.tajuli.scanner.api.MexcSession
 import com.tajuli.scanner.engine.*
 import com.tajuli.scanner.model.ScannerCoin
 import com.tajuli.scanner.repository.ScannerRepository
@@ -15,7 +16,8 @@ import kotlinx.coroutines.sync.Mutex
 class MarketStore internal constructor(private val context: Context) {
     private val db = Room.databaseBuilder(context, MarketDatabase::class.java, "markets.db").build()
     private val dao = db.dao()
-    private val engine by lazy { ScannerEngine(ScannerRepository()) }
+    val mexcSession = MexcSession()
+    private val engine by lazy { ScannerEngine(ScannerRepository(session = mexcSession)) }
     private val mutex = Mutex()
     private val gson = Gson()
     private val preferences = context.getSharedPreferences("scanner", Context.MODE_PRIVATE)
@@ -42,6 +44,7 @@ class MarketStore internal constructor(private val context: Context) {
 
     fun configure(s: Settings) {
         require(s.exchanges.isNotEmpty() && s.gateRange.valid && s.dexRange.valid)
+        if (com.tajuli.scanner.model.Exchange.MEXC !in s.exchanges) mexcSession.clear()
         preferences.edit { putString("settings", gson.toJson(s)) }
         config.value = s
     }

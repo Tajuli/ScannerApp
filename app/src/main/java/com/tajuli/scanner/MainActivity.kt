@@ -10,6 +10,11 @@ import com.tajuli.scanner.viewmodel.HomeViewModel
 
 class MainActivity : ComponentActivity() {
 
+    override fun onStop() {
+        (application as ScannerApplication).markets.mexcSession.clear()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

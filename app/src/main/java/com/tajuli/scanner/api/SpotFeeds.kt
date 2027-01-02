@@ -23,7 +23,7 @@ data class Envelope<T>(val code: String?, val status: String?, val data: List<T?
         val ok = when (exchange) {
             Exchange.BITGET -> code == "00000"
             Exchange.HTX -> if (currencyRequest) code == "200" else status == "ok"
-            Exchange.GATE -> false
+            Exchange.GATE, Exchange.MEXC, Exchange.KUCOIN -> false
         }
         if (!ok || data.isNullOrEmpty()) throw IOException("Invalid ${exchange.title} response")
         return data.filterNotNull()
@@ -54,6 +54,12 @@ internal class SpotFeed(
     private val pairs: suspend () -> Envelope<SymbolRow>,
     private val quotes: suspend () -> Envelope<QuoteRow>
 ) {
+    private fun disabled(status: String?) = when (status) {
+        "allowed" -> false
+        "prohibited" -> true
+        else -> null
+    }
+
     private val bitget = venue == Exchange.BITGET
 
     suspend fun currencies() = assets().rows(venue, currencyRequest = true).mapNotNull { asset ->
@@ -63,8 +69,8 @@ internal class SpotFeed(
                 withdrawDisabled = row.withdrawable?.toBooleanStrictOrNull()?.not(),
                 depositDisabled = row.rechargeable?.toBooleanStrictOrNull()?.not())
             else Chain(row.baseChain, row.contractAddress,
-                withdrawDisabled = row.withdrawStatus?.let { it != "allowed" },
-                depositDisabled = row.depositStatus?.let { it != "allowed" })
+                withdrawDisabled = disabled(row.withdrawStatus),
+                depositDisabled = disabled(row.depositStatus))
         }
         Currency(symbol, chains = chains)
     }
