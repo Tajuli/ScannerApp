@@ -25,10 +25,10 @@ import com.tajuli.scanner.viewmodel.HomeViewModel
 import java.util.Locale
 
 fun csv(rows: List<ScannerCoin>) = buildString {
-    appendLine("epoch_ms,cex,pair,chain,contract,pool,dex,cex_usdt,dex_usd,gap_pct,cex_24h,dex_24h,liquidity,score,risk,deposit,withdrawal")
+    appendLine("epoch_ms,cex,pair,chain,contract,pool,dex,cex_last_usdt,dex_usd,gap_pct,cex_24h,dex_24h,liquidity,score,risk,deposit,withdrawal,cex_side,cex_quote_usdt")
     for (c in rows) appendLine(listOf(c.observed, c.exchange.title, c.pair, c.chain.slug, c.contractAddress, c.pairAddress,
-        c.dexName, c.gatePrice, c.dexPrice, c.gapPercent, c.gateVolume, c.dexVolume24h, c.dexLiquidity,
-        c.score, c.risk, c.deposit, c.withdrawal).joinToString(",") {
+        c.dexName, c.gatePrice, c.dexPrice, c.routeGap, c.gateVolume, c.dexVolume24h, c.dexLiquidity,
+        c.score.takeIf { c.hasOpenRoute }, c.risk, c.deposit, c.withdrawal, c.quoteSide, c.referencePrice).joinToString(",") {
             if (it !is String) it?.toString().orEmpty() else {
                 val text = it.replace('"'.toString(), "\"\"").replace(Regex("[\\p{Cntrl}]"), " ").trim()
                 val prefix = if (text.firstOrNull() in listOf('=', '+', '-', '@')) "'" else ""
@@ -56,8 +56,8 @@ fun Details(c: ScannerCoin, saved: Boolean, vm: HomeViewModel, back: () -> Unit)
                 IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 Text(c.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 IconButton({
-                    val text = "${c.pair} · ${c.chain.title} · ${time(c.observed)}\n${c.exchange.title} ${price(c.gatePrice)} · " +
-                        "${c.dexName} ${price(c.dexPrice)} · Gap ${percent(c.gapPercent)}\n" +
+                    val text = "${c.pair} · ${c.chain.title} · ${time(c.observed)}\n${c.exchange.title} ${c.quoteSide?.name ?: "LAST"} ${price(c.referencePrice ?: c.gatePrice)} · " +
+                        "${c.dexName} ${price(c.dexPrice)} · Gap ${percent(c.routeGap)}\n" +
                         "Deposit ${c.deposit} · Withdraw ${c.withdrawal}\n" +
                         "Risk ${c.risk}/100 · Indicative prices only\n${c.contractAddress}\n${c.dexUrl}"
                     launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
@@ -88,8 +88,8 @@ fun Details(c: ScannerCoin, saved: Boolean, vm: HomeViewModel, back: () -> Unit)
                 }
                 item {
                     Heading("Spread analysis")
-                    Text(if (c.gapPercent >= 0) "DEX above ${c.exchange.title} · withdrawal ${c.transfer}"
-                        else "DEX below ${c.exchange.title} · deposit ${c.transfer}")
+                    Text(c.routeDescription)
+                    Text("${c.exchange.title} last trade ${price(c.gatePrice)}")
                     Text("${c.exchange.title} bid ${price(c.bid)}  /  ask ${price(c.ask)}")
                     Text("${c.exchange.title} 24h change ${percent(c.gateChange)}")
                     Text("Liquidity / DEX volume  ${c.ratio?.let { "%.3g×".format(Locale.US, it) } ?: "UNKNOWN"}")
@@ -97,7 +97,7 @@ fun Details(c: ScannerCoin, saved: Boolean, vm: HomeViewModel, back: () -> Unit)
                     Text(if (estimate != null) "Estimated after costs  ${percent(estimate)}"
                         else "After costs UNKNOWN · needs cost settings, open transfer, quote and liquidity.",
                         fontWeight = FontWeight.SemiBold)
-                    Text("Gap uses ${c.exchange.title} last as the denominator and assumes USDT ≈ USD. Estimates use ${c.exchange.title} bid or ask and your costs. Depth, tax, timing and execution are unverified.",
+                    Text("Gap compares the DEX pool price with the CEX ask when buying there or bid when selling there. USDT ≈ USD is assumed. Pool prices are indicative. Check the swap quote, fees, limits and transfer status.",
                         style = MaterialTheme.typography.bodySmall)
                 }
                 item {
@@ -168,7 +168,7 @@ fun ActivityPanel(vm: HomeViewModel, open: (ScannerCoin) -> Unit) {
     val scan by vm.store.scan.collectAsStateWithLifecycle()
     val config by vm.store.settings.collectAsStateWithLifecycle()
     val top = remember(scan, config) {
-        scan?.coins.orEmpty().filter(config::matches).sortedByDescending { it.gapPercent }.take(5)
+        scan?.coins.orEmpty().filter { config.matches(it) && it.hasOpenRoute }.sortedByDescending { it.gapPercent }.take(5)
     }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -182,7 +182,7 @@ fun ActivityPanel(vm: HomeViewModel, open: (ScannerCoin) -> Unit) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row {
                         Text("${c.symbol} · ${c.chain.title}", Modifier.weight(1f))
-                        Text("${percent(c.gapPercent)} · Score ${c.score}")
+                        Text("${percent(c.routeGap)} · Score ${c.score}")
                     }
                     MarketPrices(c)
                 }

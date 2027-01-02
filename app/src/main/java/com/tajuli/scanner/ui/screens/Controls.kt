@@ -64,7 +64,7 @@ private class Fields {
 }
 
 @Composable
-fun FilterDialog(initial: Filters, dismiss: () -> Unit, apply: (Filters) -> Unit) {
+fun FilterDialog(initial: Filters, watching: Boolean, dismiss: () -> Unit, apply: (Filters) -> Unit) {
     var draft by remember { mutableStateOf(initial) }
     val fields = remember { Fields() }
     AlertDialog(onDismissRequest = dismiss, title = { Text("Filter markets") }, text = {
@@ -75,8 +75,8 @@ fun FilterDialog(initial: Filters, dismiss: () -> Unit, apply: (Filters) -> Unit
             Choice(draft.risk, listOf(null) + Risk.entries, { it?.name ?: "All risk levels" }) {
                 draft = draft.copy(risk = it)
             }
-            Toggle("Open transfer route only", draft.openRouteOnly) { draft = draft.copy(openRouteOnly = it) }
-            Text("Positive gap needs CEX withdrawal. Negative gap needs CEX deposit.",
+            Toggle("Open transfer route only", draft.requiresRoute(watching)) { draft = draft.copy(openRouteOnly = it) }
+            Text("DEX above ask needs withdrawal. DEX below bid needs deposit. Turn off to include price-only rows without a gap.",
                 style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(draft.dex, { draft = draft.copy(dex = it) }, Modifier.fillMaxWidth(),
                 singleLine = true, label = { Text("DEX name") })

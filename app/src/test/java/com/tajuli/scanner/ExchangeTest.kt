@@ -52,15 +52,17 @@ class ExchangeTest {
             val bitget = scan.coins.single { it.exchange == Exchange.BITGET }
             val htx = scan.coins.single { it.exchange == Exchange.HTX }
             assertNotEquals(bitget.key, htx.key)
-            assertEquals(100.0, bitget.gapPercent, 0.001)
-            assertEquals(-50.0, htx.gapPercent, 0.001)
+            assertEquals((2 / 1.1 - 1) * 100, bitget.gapPercent, 0.001)
+            assertEquals((2 / 3.9 - 1) * 100, htx.gapPercent, 0.001)
             assertEquals(12.0, bitget.gateChange!!, 0.001)
             assertEquals(100.0, htx.gateChange!!, 0.001)
             assertEquals(0.0, bitget.gateVolume, 0.0)
             assertEquals(550.0, htx.gateVolume, 0.0)
             assertEquals(Transfer.BLOCKED, htx.transfer)
             assertEquals(Transfer.OPEN, bitget.transfer)
-            assertEquals(listOf(htx), Filters(search = "htx").apply(scan.coins))
+            assertEquals(listOf(bitget), Filters().apply(scan.coins))
+            assertEquals(listOf(htx), Filters(search = "htx", openRouteOnly = false).apply(scan.coins))
+            assertNull(htx.routeGap)
             assertTrue(bitget.marketUrl.endsWith("/ABCUSDT"))
             assertTrue(htx.marketUrl.endsWith("/abc_usdt/"))
         }

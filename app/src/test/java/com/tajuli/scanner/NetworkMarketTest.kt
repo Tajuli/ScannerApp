@@ -57,6 +57,9 @@ class NetworkMarketTest {
         MockWebServer().use { server ->
             val row = scanner(server).scan(exchanges = setOf(Exchange.MEXC)).coins.single()
             assertEquals(Network.POL, row.chain)
+            assertTrue(Filters().apply(listOf(row)).isEmpty())
+            assertEquals(listOf(row), Filters(openRouteOnly = false).apply(listOf(row)))
+            assertNull(row.routeGap)
             assertEquals(Transfer.UNKNOWN, row.withdrawal)
             assertEquals(Transfer.UNKNOWN, row.deposit)
             assertFalse(requests.any { it.path!!.contains("capital") })
@@ -75,8 +78,8 @@ class NetworkMarketTest {
             assertEquals(3, markets.coins.map { it.key }.distinct().size)
             val poly = markets.coins.single { it.chain == Network.POL }
             val bsc = markets.coins.single { it.chain == Network.BNB && it.exchange == Exchange.MEXC }
-            assertEquals(50.0, poly.gapPercent, 0.001)
-            assertEquals(-50.0, bsc.gapPercent, 0.001)
+            assertEquals((3 / 2.01 - 1) * 100, poly.gapPercent, 0.001)
+            assertEquals((1 / 1.99 - 1) * 100, bsc.gapPercent, 0.001)
             assertEquals(Transfer.OPEN, poly.withdrawal)
             assertEquals(Transfer.BLOCKED, poly.deposit)
             assertEquals(Transfer.BLOCKED, bsc.withdrawal)

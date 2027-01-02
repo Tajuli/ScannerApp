@@ -100,7 +100,7 @@ private fun Markets(vm: HomeViewModel, keys: Set<String>, watch: Boolean, settin
     var showFilters by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     LaunchedEffect(f, watch) { list.scrollToItem(0) }
-    if (showFilters) FilterDialog(f, { showFilters = false }) { vm.filters.value = it; showFilters = false }
+    if (showFilters) FilterDialog(f, watch, { showFilters = false }) { vm.filters.value = it; showFilters = false }
     val p = progress
     Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(f.search, { vm.filters.value = f.copy(search = it.take(150)) },
@@ -130,7 +130,7 @@ private fun Markets(vm: HomeViewModel, keys: Set<String>, watch: Boolean, settin
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(config.exchanges.joinToString("  ·  ") { it.title },
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                Text("${current?.scanned ?: 0} scanned   ·   ${result.rows.size} of ${result.total} ${if (watch) "saved" else "qualified"}",
+                Text("${current?.scanned ?: 0} scanned   ·   ${result.rows.size} of ${result.total} ${if (watch) "saved" else "matched"}",
                     style = MaterialTheme.typography.titleSmall)
                 Text(when {
                     p != null && p.total > 0 -> "Checking DEX contracts  ${p.done} / ${p.total}"
@@ -138,6 +138,10 @@ private fun Markets(vm: HomeViewModel, keys: Set<String>, watch: Boolean, settin
                     current != null -> "Last scan  ${time(current.updated)}"
                     else -> "No completed scan"
                 }, style = MaterialTheme.typography.bodySmall)
+                if (result.priceOnly > 0 && f.requiresRoute(watch)) {
+                    Text("${result.priceOnly} price-only matches hidden · no confirmed transfer or bid/ask gap",
+                        style = MaterialTheme.typography.bodySmall)
+                }
                 val problem = error ?: current?.takeIf { it.failed > 0 }?.let {
                     "Partial scan · ${it.failed} contracts failed" + if (it.limited) " (rate limit)" else ""
                 }
@@ -154,12 +158,19 @@ private fun Markets(vm: HomeViewModel, keys: Set<String>, watch: Boolean, settin
         if (result.rows.isEmpty() && p == null && error == null) item("empty") {
             Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(when {
+                    result.total > 0 && result.total == result.priceOnly && f.requiresRoute(watch) ->
+                        "No open same-chain routes with a quoted gap."
                     result.total > 0 -> "No matches for these filters."
                     watch -> "Tap a star to save a market."
                     scan == null -> "Tap Refresh to scan markets."
                     else -> "No matching pools. Tap Refresh or check the CEX and DEX limits."
                 })
-                if (result.total > 0) TextButton({ vm.filters.value = Filters() }) { Text("Clear filters") }
+                if (result.priceOnly > 0 && f.requiresRoute(watch)) {
+                    TextButton({ vm.filters.value = f.copy(openRouteOnly = false, minimum = null, maximum = null) }) {
+                        Text("Include price-only markets")
+                    }
+                }
+                if (result.total > 0 && f != Filters()) TextButton({ vm.filters.value = Filters() }) { Text("Clear filters") }
                 else if (!watch && scan != null) TextButton(settings) { Text("Scan settings") }
             }
         }

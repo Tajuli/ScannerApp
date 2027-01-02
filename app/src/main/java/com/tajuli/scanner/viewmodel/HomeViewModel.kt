@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.*
 import retrofit2.HttpException
 import java.io.IOException
 
-data class Results(val rows: List<ScannerCoin> = emptyList(), val total: Int = 0)
+data class Results(val rows: List<ScannerCoin> = emptyList(), val total: Int = 0, val priceOnly: Int = 0)
 
 class HomeViewModel(
     application: Application,
@@ -27,7 +27,8 @@ class HomeViewModel(
     val favorites = store.favorites.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val results = combine(store.scan, favorites, watch, filters, store.settings) { scan, saved, watching, f, settings ->
         val rows = if (watching) saved else scan?.coins.orEmpty().filter(settings::matches)
-        Results(f.apply(rows), rows.size)
+        val matches = f.apply(rows, watching)
+        Results(matches, rows.size, rows.count { !it.hasOpenRoute })
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Results())
 
     fun toggle(c: ScannerCoin) {

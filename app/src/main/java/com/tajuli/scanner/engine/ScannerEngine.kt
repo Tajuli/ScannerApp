@@ -99,8 +99,14 @@ class ScannerEngine(private val repository: ScannerRepository) {
                         failed += batch.size
                         if (response.exceptionOrNull() is RateLimited) limited = true
                     } else {
+                        // Isolate the requested network before looking up the exact base address.
+                        // Identical EVM addresses on other chains are different assets.
+                        val network = batch.first().first
+                        val byAddress = pools.asSequence().filter { it.chainId == network.slug }
+                            .groupBy { network.normalize(it.baseToken?.address) }
                         for (token in batch) {
-                            tokens.getValue(token).mapNotNullTo(results) { CoinMapper.map(it, pools, observed) }
+                            val matching = byAddress[token.second] ?: continue
+                            tokens.getValue(token).mapNotNullTo(results) { CoinMapper.map(it, matching, observed) }
                         }
                     }
                     done += batch.size

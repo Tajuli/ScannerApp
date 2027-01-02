@@ -70,7 +70,8 @@ private fun quote(value: Double): String {
 @Composable
 fun MarketPrices(coin: ScannerCoin) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Metric("CEX · ${coin.exchange.title} (USDT)", quote(coin.gatePrice),
+        val side = coin.quoteSide?.name ?: "LAST"
+        Metric("${coin.exchange.title} $side · USDT", quote(coin.referencePrice ?: coin.gatePrice),
             Modifier.weight(1f))
         Metric("DEX price · USD", quote(coin.dexPrice),
             Modifier.weight(1f))
@@ -115,7 +116,8 @@ fun CoinCard(coin: ScannerCoin, saved: Boolean, stale: Boolean, onToggle: () -> 
                     Text("${coin.exchange.title} ↔ ${coin.dexName}", style = MaterialTheme.typography.bodySmall,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                Text(percent(coin.gapPercent), color = trend(coin.gapPercent >= 0),
+                Text(percent(coin.routeGap), color = if (coin.hasOpenRoute) trend(coin.gapPercent >= 0)
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                     modifier = Modifier.widthIn(max = 122.dp))
                 StarButton(saved, onToggle)
@@ -128,6 +130,7 @@ fun CoinCard(coin: ScannerCoin, saved: Boolean, stale: Boolean, onToggle: () -> 
             }
             HorizontalDivider()
             Text("Matched network · ${coin.chain.title}", style = MaterialTheme.typography.labelMedium)
+            Text(coin.routeDescription, style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RouteStatus("Deposit", coin.deposit, Modifier.weight(1f))
                 RouteStatus("Withdraw", coin.withdrawal, Modifier.weight(1f))
@@ -135,9 +138,9 @@ fun CoinCard(coin: ScannerCoin, saved: Boolean, stale: Boolean, onToggle: () -> 
             ContractRow(coin.contractAddress, fullContract)
             HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Score ${coin.score}  ·  Risk ${coin.risk}", style = MaterialTheme.typography.labelMedium,
+                Text(if (coin.hasOpenRoute) "Score ${coin.score}  ·  Risk ${coin.risk}" else "Risk ${coin.risk}", style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.weight(1f))
-                Text(coin.labels.joinToString(" · "), style = MaterialTheme.typography.labelSmall,
+                Text(if (stale) "SAVED" else coin.labels.joinToString(" · "), style = MaterialTheme.typography.labelSmall,
                     color = if (coin.riskLevel == Risk.HIGH) trend(false) else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.widthIn(max = 152.dp))
             }

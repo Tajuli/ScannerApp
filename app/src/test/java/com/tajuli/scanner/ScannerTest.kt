@@ -56,10 +56,10 @@ class ScannerTest {
     }
 
     @Test fun signedGapAndRoute() {
-        assertEquals(50.0, coin.gapPercent, 0.001)
+        assertEquals((3 / 2.1 - 1) * 100, coin.gapPercent, 0.001)
         val low = CoinMapper.map(candidate.copy(chain = chain.copy(depositDisabled = true)),
             listOf(pool.copy(priceUsd = "1")), 0)!!
-        assertEquals(-50.0, low.gapPercent, 0.001)
+        assertEquals((1 / 1.9 - 1) * 100, low.gapPercent, 0.001)
         assertEquals(Transfer.BLOCKED, low.transfer)
         assertEquals(Risk.HIGH, low.riskLevel)
         val costs = Costs(100.0, 0.5, 1.0, 1.0)
@@ -272,5 +272,65 @@ class ScannerTest {
         assertNull(CoinMapper.map(candidate.copy(chain = chain.copy(name = "BSC")), listOf(pool), 1))
         assertNull(CoinMapper.map(candidate.copy(chain = chain.copy(contractAddress = "0x" + "cd".repeat(20))),
             listOf(pool), 1))
+    }
+
+    @Test fun allSupportedExchangeNetworkMappingsRejectOtherChainsAndContracts() {
+        val common = listOf("ETH", "BSC", "BASE", "SOL", "ARB", "MATIC", "OP", "AVAXC")
+        val codes = mapOf(
+            Exchange.GATE to listOf("ETH","BSC","BASEEVM","SOL","ARBEVM","MATIC","OPETH","AVAX_C"),
+            Exchange.BITGET to listOf("ERC20","BEP20","BASE","SOL","ArbitrumOne","POLYGON","Optimism","AVAXC-Chain"),
+            Exchange.HTX to listOf("ETH","BSC","BASE","SOLANA","ARB","MATIC","OPTIMISM","AVAXCCHAIN"),
+            Exchange.KUCOIN to common, Exchange.MEXC to common
+        )
+        for (venue in Exchange.entries) for (network in Network.entries) {
+            val code = codes.getValue(venue)[network.ordinal]
+            val token = if (network == Network.SOL) "Ab".repeat(20) else address
+            val other = if (network == Network.SOL) token.lowercase() else "0x" + "cd".repeat(20)
+            val route = chain.copy(name = code, contractAddress = token)
+            val c = candidate.copy(exchange = venue, network = network, address = token,
+                chain = route, asset = asset.copy(chains = listOf(route)))
+            val correct = pool.copy(chainId = network.slug, baseToken = Token(token, symbol = "TEST"))
+            val foreign = Network.entries.filter { it != network }.map {
+                correct.copy(chainId = it.slug, priceUsd = "999", liquidity = Liquidity(1e8))
+            } + correct.copy(baseToken = Token(other, symbol = "TEST"), priceUsd = "777", liquidity = Liquidity(1e9))
+            assertNull(CoinMapper.map(c, foreign, 1))
+            val result = CoinMapper.map(c, foreign + correct, 1)!!
+            assertEquals(3.0, result.dexPrice, 0.0)
+            assertTrue(result.hasOpenRoute)
+            assertEquals(network, result.chain)
+        }
+    }
+
+    @Test fun gateOpenNetworkNeverLendsWithdrawalToTheHigherPricedNetwork() = runBlocking {
+        val routes = listOf(chain, chain.copy(name = "BASEEVM", withdrawDisabled = true),
+            chain.copy(name = "ARBEVM", withdrawDisabled = null))
+        val g = Gate(listOf(asset.copy(chains = routes)), listOf(market), listOf(ticker))
+        val mixed = listOf(pool, pool.copy(chainId = "base", priceUsd = "50"),
+            pool.copy(chainId = "arbitrum", priceUsd = "60"), pool.copy(chainId = "optimism", priceUsd = "70"))
+        val rows = scanner(g) { _, _ -> mixed }.scan().coins
+        assertEquals(3, rows.size)
+        assertEquals(Network.ETH, Filters().apply(rows).single().chain)
+        assertEquals(3, Filters().apply(rows, watching = true).size)
+        for (row in rows.filter { it.chain != Network.ETH }) {
+            assertNull(row.routeGap)
+            assertTrue("PRICE ONLY" in row.labels)
+            assertEquals(0, row.score)
+            assertNull(decide(Settings(gap = 1.0, score = 1), row, null, null).message)
+        }
+    }
+
+    @Test fun orderBookDeterminesDirectionAndMissingQuotesFailClosed() {
+        fun map(bid: String?, ask: String?) = CoinMapper.map(candidate.copy(
+            ticker = ticker.copy(highestBid = bid, lowestAsk = ask)), listOf(pool), 1)!!
+        for (market in listOf(map("2.5","3.5"), map(null, null), map("4","2"),
+                map("2",null), map(null,"3.5"), coin.copy(quoteSide = null))) {
+            assertNull(market.routeGap)
+            assertTrue(Filters().apply(listOf(market)).isEmpty())
+        }
+        val reverse = map("4", "5")
+        assertEquals(QuoteSide.BID, reverse.quoteSide)
+        assertEquals(-25.0, reverse.routeGap!!, 0.0)
+        assertEquals(QuoteSide.ASK, map(null, "2").quoteSide)
+        assertEquals(50.0, map(null, "2").routeGap!!, 0.0)
     }
 }

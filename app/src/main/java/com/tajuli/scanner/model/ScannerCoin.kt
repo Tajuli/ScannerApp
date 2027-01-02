@@ -39,6 +39,7 @@ enum class Network(
 
 enum class Risk { LOWER, ELEVATED, HIGH }
 enum class Transfer { OPEN, BLOCKED, UNKNOWN }
+enum class QuoteSide { ASK, BID }
 
 data class ScannerCoin(
     val symbol: String, val name: String, val pair: String, val chain: Network,
@@ -48,11 +49,29 @@ data class ScannerCoin(
     val dexVolume24h: Double?, val dexChange: Double?, val gapPercent: Double,
     val score: Int, val risk: Int, val warnings: List<String>, val transfer: Transfer,
     val listed: Long?, val observed: Long, val source: Exchange? = null,
-    private val depositState: Transfer? = null, private val withdrawalState: Transfer? = null
+    private val depositState: Transfer? = null, private val withdrawalState: Transfer? = null,
+    val quoteSide: QuoteSide? = null
 ) {
     // Old Room snapshots only have the directional transfer field.
     val deposit get() = depositState ?: Transfer.UNKNOWN
     val withdrawal get() = withdrawalState ?: Transfer.UNKNOWN
+    // Snapshots made before bid/ask validation cannot establish an open comparison.
+    val hasOpenRoute get() = when (quoteSide) {
+        QuoteSide.ASK -> withdrawal == Transfer.OPEN && ask != null && dexPrice > ask
+        QuoteSide.BID -> deposit == Transfer.OPEN && bid != null && dexPrice < bid
+        null -> false
+    }
+    val routeGap get() = gapPercent.takeIf { hasOpenRoute }
+    val referencePrice get() = when (quoteSide) {
+        QuoteSide.ASK -> ask
+        QuoteSide.BID -> bid
+        null -> null
+    }
+    val routeDescription get() = when (quoteSide) {
+        QuoteSide.ASK -> "${exchange.title} → ${dexName} · Withdraw $withdrawal"
+        QuoteSide.BID -> "${dexName} → ${exchange.title} · Deposit $deposit"
+        null -> "No confirmed bid/ask gap"
+    }
     val exchange get() = source ?: Exchange.GATE
     val key get() = exchange.key(chain, contractAddress)
     val riskLevel get() = when {
@@ -62,9 +81,12 @@ data class ScannerCoin(
     }
     val labels get() = buildList {
         if (riskLevel == Risk.HIGH) add("HIGH RISK")
+        if (!hasOpenRoute) {
+            add("PRICE ONLY")
+            return@buildList
+        }
         if (abs(gapPercent) >= 20) add("HIGH GAP")
-        add(if (score >= 70 && riskLevel != Risk.HIGH && gateVolume > 0 &&
-            (if (gapPercent >= 0) withdrawal else deposit) == Transfer.OPEN) "HOT" else "WATCH")
+        add(if (score >= 70 && riskLevel != Risk.HIGH && gateVolume > 0) "HOT" else "WATCH")
     }
     val ratio get() = dexVolume24h?.takeIf { it > 0 }?.let { dexLiquidity?.div(it) }?.takeIf { it.isFinite() }
     val dexUrl get() = "https://dexscreener.com/${chain.slug}/$pairAddress"
@@ -94,12 +116,15 @@ data class Filters(
     val dex: String = "", val minimum: Double? = null, val maximum: Double? = null,
     val liquidity: Double? = null, val volume: Double? = null, val score: Int = 0,
     val risk: Risk? = null, val gateMin: Double? = null, val gateMax: Double? = null,
-    val dexMax: Double? = null, val openRouteOnly: Boolean = false
+    val dexMax: Double? = null, val openRouteOnly: Boolean? = null
 ) {
     val gateRange get() = VolumeRange(gateMin, gateMax)
     val dexRange get() = VolumeRange(volume, dexMax)
 
-    fun apply(coins: List<ScannerCoin>): List<ScannerCoin> {
+    fun requiresRoute(watching: Boolean) = openRouteOnly ?: !watching
+
+    fun apply(coins: List<ScannerCoin>, watching: Boolean = false): List<ScannerCoin> {
+        val requireRoute = requiresRoute(watching) || minimum != null || maximum != null
         val query = search.trim().replace('/', '_')
         val gateLimits = gateRange
         val dexLimits = dexRange
@@ -114,7 +139,7 @@ data class Filters(
             Order.LISTED -> compareByDescending { it.listed }
         }
         return coins.filter { c ->
-            (!openRouteOnly || (if (c.gapPercent >= 0) c.withdrawal else c.deposit) == Transfer.OPEN) &&
+            (!requireRoute || c.hasOpenRoute) &&
                 (chain == null || c.chain == chain) && (risk == null || risk == c.riskLevel) &&
                 c.dexName.contains(dex.trim(), true) && c.score >= score &&
                 (minimum == null || c.gapPercent >= minimum) && (maximum == null || c.gapPercent <= maximum) &&
@@ -122,6 +147,9 @@ data class Filters(
                 gateLimits.accepts(c.gateVolume) && dexLimits.accepts(c.dexVolume24h) &&
                 (query.isEmpty() || listOf(c.pair, c.exchange.title, c.name, c.chain.slug, c.chain.title, c.dexName,
                     c.contractAddress, c.pairAddress).any { it.contains(query, true) })
-        }.sortedWith(comparator.thenBy { it.key })
+        }.sortedWith(when (order) {
+            Order.GAP, Order.LOW, Order.SCORE -> compareByDescending<ScannerCoin> { it.hasOpenRoute }.then(comparator)
+            else -> comparator
+        }.thenBy { it.key })
     }
 }

@@ -33,12 +33,29 @@ internal object CoinMapper {
         }.maxWithOrNull(compareBy<DexPair> { it.liquidity?.usd.amount() }
             .thenBy { it.volume?.h24.amount() }.thenBy { it.pairAddress }) ?: return null
         val dexPrice = pool.priceUsd.price() ?: return null
-        val gap = (dexPrice / c.price - 1) * 100
+        // A stale last trade can sit outside the order book. Never infer a direction from it.
+        val ask = c.ticker.lowestAsk.price()
+        val bid = c.ticker.highestBid.price()
+        val side = when {
+            bid != null && ask != null && bid > ask -> null
+            ask != null && dexPrice > ask -> QuoteSide.ASK
+            bid != null && dexPrice < bid -> QuoteSide.BID
+            else -> null
+        }
+        val gap = when (side) {
+            QuoteSide.ASK -> (dexPrice / checkNotNull(ask) - 1) * 100
+            QuoteSide.BID -> (dexPrice / checkNotNull(bid) - 1) * 100
+            null -> 0.0
+        }
         if (!gap.isFinite()) return null
         val deposit = route(c, c.asset.depositDisabled, c.chain.depositDisabled)
         val withdrawal = route(c, c.asset.withdrawDisabled, c.chain.withdrawDisabled,
             c.chain.delayed == true || c.asset.withdrawDelayed == true)
-        val transfer = if (gap >= 0) withdrawal else deposit
+        val transfer = when (side) {
+            QuoteSide.ASK -> withdrawal
+            QuoteSide.BID -> deposit
+            null -> Transfer.UNKNOWN
+        }
         val liquidity = pool.liquidity?.usd.amount()
         val volume = pool.volume?.h24.amount()
         val symbol = c.market.base ?: return null
@@ -49,9 +66,10 @@ internal object CoinMapper {
         return ScannerCoin(symbol, (c.asset.name ?: pool.baseToken?.name ?: symbol).take(100),
             c.market.id ?: return null, c.network, c.address, pool.pairAddress ?: return null,
             pool.dexId?.take(50) ?: "UNKNOWN", c.price, c.volume, c.ticker.changePercentage.number(),
-            c.ticker.highestBid.price(), c.ticker.lowestAsk.price(), dexPrice, liquidity, volume,
+            bid, ask, dexPrice, liquidity, volume,
             pool.priceChange?.h24?.takeIf { it.isFinite() }, gap,
-            OpportunityCalculator.score(gap, c.volume, liquidity, volume, risk), risk, flags.keys.toList(),
-            transfer, c.market.listed?.takeIf { it in 1..(observed / 1000) }, observed, c.exchange, deposit, withdrawal)
+            if (transfer == Transfer.OPEN) OpportunityCalculator.score(gap, c.volume, liquidity, volume, risk) else 0,
+            risk, flags.keys.toList(),
+            transfer, c.market.listed?.takeIf { it in 1..(observed / 1000) }, observed, c.exchange, deposit, withdrawal, side)
     }
 }

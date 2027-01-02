@@ -30,9 +30,9 @@ object OpportunityCalculator {
 
     // Indicative only. CEX top of book has no depth guarantee. DEX USD is a reference price.
     fun estimate(c: ScannerCoin, costs: Costs): Double? {
-        if (c.transfer != Transfer.OPEN || costs.size <= 0 || (c.dexLiquidity ?: 0.0) <= 0 ||
+        if (!c.hasOpenRoute || costs.size <= 0 || (c.dexLiquidity ?: 0.0) <= 0 ||
             costs.feesPercent < 0 || costs.slippagePercent < 0 || costs.networkUsd < 0) return null
-        val multiple = if (c.gapPercent >= 0) c.dexPrice / (c.ask ?: return null)
+        val multiple = if (c.quoteSide == QuoteSide.ASK) c.dexPrice / (c.ask ?: return null)
             else (c.bid ?: return null) / c.dexPrice
         return ((multiple - 1) * 100 - costs.feesPercent - costs.slippagePercent -
             costs.networkUsd / costs.size * 100).takeIf { it.isFinite() }

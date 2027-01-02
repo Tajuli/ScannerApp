@@ -25,7 +25,8 @@ data class Settings(
 data class Decision(val state: AlertState, val message: String?)
 
 fun decide(s: Settings, coin: ScannerCoin, previous: ScannerCoin?, last: AlertState?): Decision {
-    val same = previous?.takeIf { it.pairAddress == coin.pairAddress }
+    if (!coin.hasOpenRoute) return Decision(AlertState(coin.key, "", last?.sent ?: 0L), null)
+    val same = previous?.takeIf { it.key == coin.key && it.pairAddress == coin.pairAddress }
     val liquidity = same?.dexLiquidity
     val volume = same?.dexVolume24h
     val active = buildList {

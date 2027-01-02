@@ -28,6 +28,8 @@ class MarketCardTest {
         compose.onNodeWithText("0.00001234", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("0.00002345", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Matched network · Solana").assertExists()
+        compose.onNodeWithText("No confirmed bid/ask gap").assertExists()
+        compose.onNodeWithText("+90.00%").assertDoesNotExist()
         compose.onNodeWithText("Deposit · UNKNOWN").assertExists()
         compose.onNodeWithText("Withdraw · UNKNOWN").assertExists()
         compose.onNodeWithText("Copy contract").performClick()
