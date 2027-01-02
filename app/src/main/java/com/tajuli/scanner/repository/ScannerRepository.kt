@@ -57,7 +57,9 @@ class ScannerRepository(
     htx: HtxApi = RetrofitClient.htxApi,
     private val mexc: MexcApi = RetrofitClient.mexcApi,
     private val kucoin: KucoinApi = RetrofitClient.kucoinApi,
-    private val session: MexcSession = MexcSession()
+    private val session: MexcSession = MexcSession(),
+    private val gateSession: GateSession = GateSession(),
+    private val wallet: GateWalletApi = RetrofitClient.wallet
 ) {
     private class Cache {
         val pacer = Pacer(150)
@@ -71,6 +73,27 @@ class ScannerRepository(
     )
     private val caches = Exchange.entries.associateWith { Cache() }
     private val dexPacer = Pacer(260)
+
+    private val feePacer = Pacer(1000)
+
+    private suspend fun gateAssets(): List<Currency> {
+        val assets = gate.getCurrencies().filterNotNull()
+        if (!gateSession.active) return assets
+        // Fee lookup is optional. Never drop public market data on a private API error.
+        val rates = try {
+            withTimeoutOrNull(8000) { feePacer.call { gateSession.fees(wallet) } }
+                ?.groupBy { it.currency } ?: return assets
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            return assets
+        }
+        return assets.map { asset ->
+            val row = rates[asset.currency]?.singleOrNull() ?: return@map asset
+            asset.copy(chains = asset.chains?.map { it?.copy(terms = row.terms(it.name)) })
+        }
+    }
 
     suspend fun metadata(venue: Exchange): Pair<List<Currency>, List<Market>> = coroutineScope {
         val cache = caches.getValue(venue)
@@ -90,7 +113,7 @@ class ScannerRepository(
         val tokens = async {
             cache.pacer.call {
                 when (venue) {
-                    Exchange.GATE -> gate.getCurrencies().filterNotNull()
+                    Exchange.GATE -> gateAssets()
                     Exchange.KUCOIN -> kucoin.assets()
                     else -> feeds.getValue(venue).currencies()
                 }

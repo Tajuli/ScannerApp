@@ -4,7 +4,8 @@ import com.tajuli.scanner.data.Settings
 import com.tajuli.scanner.model.*
 import kotlinx.coroutines.*
 
-data class QuotePlan(val filters: Filters, val watching: Boolean, val preferred: String? = null) {
+data class QuotePlan(val filters: Filters, val watching: Boolean, val preferred: String? = null,
+                     val manualFee: String? = null) {
     suspend fun enrich(scan: Scan, settings: Settings, saved: Set<String>,
                        progress: (Progress) -> Unit, check: suspend (ScannerCoin, QuoteOptions) -> ScannerCoin): Scan {
         val options = settings.quotes
@@ -20,7 +21,10 @@ data class QuotePlan(val filters: Filters, val watching: Boolean, val preferred:
         val updates = mutableMapOf<String, ScannerCoin>()
         progress(Progress(0, candidates.size, true))
         for (batch in candidates.chunked(2)) {
-            coroutineScope { batch.map { c -> async { check(c, options) } }.awaitAll() }
+            coroutineScope { batch.map { c -> async {
+                val fallback = manualFee.takeIf { c.key == preferred && c.quoteSide == QuoteSide.ASK }
+                check(c.copy(manualFee = fallback), options)
+            } }.awaitAll() }
                 .forEach { updates[it.key] = it }
             progress(Progress(updates.size, candidates.size, true))
         }

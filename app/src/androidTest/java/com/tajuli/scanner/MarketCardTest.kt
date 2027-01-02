@@ -86,4 +86,21 @@ class MarketCardTest {
         compose.onNodeWithText("Save settings").performScrollTo().assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(QuoteOptions(125.0, 5, 0.2), saved?.quotes) }
     }
+    @Test fun manualFeeOnlyAppliesWhenRefreshIsTapped() {
+        val token = ScannerCoin("T", "Token", "T_USDT", Network.ETH, "0x" + "ab".repeat(20),
+            "pool", "dex", 1.0, 500.0, null, 0.9, 1.0, 2.0, 300.0, 50.0, null, 100.0, 60, 35,
+            emptyList(), Transfer.OPEN, null, 1000L, Exchange.GATE, Transfer.OPEN, Transfer.OPEN, QuoteSide.ASK)
+        var fee: String? = null
+        compose.setContent {
+            MaterialTheme {
+                com.tajuli.scanner.ui.components.QuoteBreakdown(token, QuoteOptions(), false, false, true) { fee = it }
+            }
+        }
+        compose.onNodeWithText("Manual fee in T").performTextReplacement("-2")
+        compose.onNodeWithText("Refresh · quote", substring = true).assertIsNotEnabled()
+        compose.onNodeWithText("Manual fee in T").performTextReplacement("0.75")
+        compose.runOnIdle { assertNull(fee) }
+        compose.onNodeWithText("Refresh · quote", substring = true).assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals("0.75", fee) }
+    }
 }

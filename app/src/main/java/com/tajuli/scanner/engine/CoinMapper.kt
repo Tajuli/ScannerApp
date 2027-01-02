@@ -70,6 +70,7 @@ internal object CoinMapper {
             pool.priceChange?.h24?.takeIf { it.isFinite() }, gap,
             if (transfer == Transfer.OPEN) OpportunityCalculator.score(gap, c.volume, liquidity, volume, risk) else 0,
             risk, flags.keys.toList(),
-            transfer, c.market.listed?.takeIf { it in 1..(observed / 1000) }, observed, c.exchange, deposit, withdrawal, side)
+            transfer, c.market.listed?.takeIf { it in 1..(observed / 1000) }, observed, c.exchange, deposit, withdrawal, side,
+            terms = c.chain.terms)
     }
 }

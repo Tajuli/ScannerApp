@@ -11,7 +11,10 @@ import com.tajuli.scanner.viewmodel.HomeViewModel
 class MainActivity : ComponentActivity() {
 
     override fun onStop() {
-        (application as ScannerApplication).markets.mexcSession.clear()
+        (application as ScannerApplication).markets.run {
+            mexcSession.clear()
+            gateSession.clear()
+        }
         super.onStop()
     }
 

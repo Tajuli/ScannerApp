@@ -106,7 +106,8 @@ fun FilterDialog(initial: Filters, watching: Boolean, dismiss: () -> Unit, apply
 }
 
 @Composable
-fun SettingsPanel(initial: Settings, mexc: com.tajuli.scanner.api.MexcSession? = null, save: (Settings) -> Unit) {
+fun SettingsPanel(initial: Settings, mexc: com.tajuli.scanner.api.MexcSession? = null,
+                  gate: com.tajuli.scanner.api.GateSession? = null, save: (Settings) -> Unit) {
     val context = LocalContext.current
     val fields = remember { Fields() }
     var draft by remember { mutableStateOf(initial) }
@@ -126,10 +127,11 @@ fun SettingsPanel(initial: Settings, mexc: com.tajuli.scanner.api.MexcSession? =
                 draft = draft.copy(exchanges = if (enabled) draft.exchanges + exchange else draft.exchanges - exchange)
             }
         }
+        if (Exchange.GATE in draft.exchanges && gate != null) WalletAccess(gate)
         if (Exchange.MEXC in draft.exchanges) {
             Text("MEXC public mode covers a limited set of confirmed contracts. Transfer status is UNKNOWN without read-only access.",
                 style = MaterialTheme.typography.bodySmall)
-            if (mexc != null) MexcAccess(mexc)
+            if (mexc != null) WalletAccess(mexc)
         }
         if (draft.exchanges.isEmpty()) Text("Select at least one exchange.", color = MaterialTheme.colorScheme.error)
         HorizontalDivider()
@@ -175,9 +177,9 @@ fun SettingsPanel(initial: Settings, mexc: com.tajuli.scanner.api.MexcSession? =
         val count = fields.number("Quotes per refresh (0–10)", q.count, max = 10.0, integer = true)
         val fee = fields.number("CEX taker fee %", q.takerPct, max = 99.99)
         val slip = fields.number("Slippage buffer %", q.bufferPct, max = 99.99)
-        val transfer = fields.number("Withdrawal + other costs USD", q.transferUsd, max = 1_000_000.0)
+        val transfer = fields.number("Other costs USD (exclude withdrawal)", q.otherUsd, max = 1_000_000.0)
         val gas = fields.number("Swap gas override USD", q.gasOverride, max = 1_000_000.0)
-        Text("Costs apply to all routes. Exclude swap gas and embedded swap fees from other costs. Leave gas blank for KyberSwap’s estimate. Solana needs a gas override. Recheck assumptions per route.",
+        Text("Withdrawal fees are deducted in tokens before quoting. If unavailable, enter the fee in Details for one refresh. Other costs apply to all routes. Exclude swap gas and embedded swap fees. Leave gas blank for KyberSwap’s estimate. Solana needs a gas override. Recheck assumptions per route.",
             style = MaterialTheme.typography.bodySmall)
         val options = QuoteOptions(size ?: 0.0, count?.toInt() ?: -1, fee, slip, transfer, gas)
         val valid = draft.exchanges.isNotEmpty() && validRange && validDexRange && fields.errors.values.none { it } &&

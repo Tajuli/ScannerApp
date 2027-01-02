@@ -1,6 +1,7 @@
 package com.tajuli.scanner.repository
 
 import com.tajuli.scanner.api.*
+import com.tajuli.scanner.engine.WithdrawalCalculator
 import com.tajuli.scanner.engine.QuoteIssue
 import com.tajuli.scanner.engine.SwapCalculator
 import com.tajuli.scanner.model.*
@@ -60,15 +61,19 @@ internal class SwapRepository(
         val stable = settlement(chain)
         val token = chain.normalize(c.contractAddress) ?: throw QuoteIssue("Invalid contract")
         if (token == stable.address) throw QuoteIssue("Token equals settlement asset")
-        val digits = decimals(c, stable)
         val buy = c.quoteSide == QuoteSide.ASK
+        if (buy && c.terms?.fee == null && c.manualFee == null)
+            throw QuoteIssue("Withdrawal fee UNKNOWN · enter token fee in Details")
+        val digits = decimals(c, stable)
         val from = if (buy) token else stable.address
         val to = if (buy) stable.address else token
         val inDigits = if (buy) digits else stable.decimals
         val outDigits = if (buy) stable.decimals else digits
         val budget = BigDecimal.valueOf(options.budget)
-        val quantity = if (buy) SwapCalculator.fill(depth(c).asks, budget, true) else budget
-        val amount = SwapCalculator.units(quantity, inDigits)
+        val withdrawal = if (buy) WithdrawalCalculator.calculate(
+            SwapCalculator.fill(depth(c).asks, budget, true), digits, c.terms, c.manualFee
+        ) else null
+        val amount = SwapCalculator.units(withdrawal?.let { BigDecimal(it.received) } ?: budget, inDigits)
         val input = BigDecimal(amount).movePointLeft(inDigits)
         if (!buy && input.compareTo(budget) != 0) throw QuoteIssue("Too many decimals for settlement token")
         val raw: String?
@@ -97,14 +102,14 @@ internal class SwapRepository(
         val output = BigDecimal(raw).movePointLeft(outDigits)
         if (output.signum() == 0) throw QuoteIssue("No swap output")
         val bids = if (buy) null else depth(c).bids
-        return SwapCalculator.estimate(options, buy, input, output, bids, gas, provider, stable.symbol, clock())
+        return SwapCalculator.estimate(options, buy, input, output, bids, gas, provider, stable.symbol, clock(), withdrawal)
     }
 
     suspend fun check(c: ScannerCoin, options: QuoteOptions): ScannerCoin {
-        val clean = c.copy(swap = null, swapIssue = null)
+        val clean = c.copy(swap = null, swapIssue = null, manualFee = null)
         if (!c.hasOpenRoute) return clean
         return try {
-            val result = withTimeoutOrNull(12_000) { quote(clean, options) }
+            val result = withTimeoutOrNull(12_000) { quote(c, options) }
             if (result != null) clean.copy(swap = result) else clean.copy(swapIssue = "Quote timed out")
         } catch (e: CancellationException) {
             throw e

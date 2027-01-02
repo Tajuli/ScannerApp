@@ -24,13 +24,15 @@ import com.tajuli.scanner.viewmodel.HomeViewModel
 import java.util.Locale
 
 fun csv(rows: List<ScannerCoin>) = buildString {
-    appendLine("epoch_ms,cex,pair,chain,contract,pool,dex,cex_last_usdt,dex_usd,gap_pct,cex_24h,dex_24h,liquidity,score,risk,deposit,withdrawal,cex_side,cex_quote_usdt,pool_gap_pct,swap_provider,swap_time,swap_budget_usd,swap_stable,swap_input,swap_output,cex_average,swap_average,swap_gap_pct,gross_pct,net_usd,net_pct,quote_error")
+    appendLine("epoch_ms,cex,pair,chain,contract,pool,dex,cex_last_usdt,dex_usd,gap_pct,cex_24h,dex_24h,liquidity,score,risk,deposit,withdrawal,cex_side,cex_quote_usdt,pool_gap_pct,swap_provider,swap_time,swap_budget_usd,swap_stable,swap_input,swap_output,cex_average,swap_average,swap_gap_pct,gross_pct,net_usd,net_pct,quote_error,purchased_tokens,withdraw_requested,withdraw_fee_tokens,withdraw_source,wallet_tokens")
     for (c in rows) appendLine(listOf(c.observed, c.exchange.title, c.pair, c.chain.slug, c.contractAddress, c.pairAddress,
         c.dexName, c.gatePrice, c.dexPrice, c.routeGap, c.gateVolume, c.dexVolume24h, c.dexLiquidity,
         c.score.takeIf { c.hasOpenRoute }, c.risk, c.deposit, c.withdrawal, c.quoteSide, c.referencePrice,
         c.gapPercent.takeIf { c.hasOpenRoute }, c.swap?.provider, c.swap?.at, c.swap?.options?.budget, c.swap?.stable,
         c.swap?.input, c.swap?.output, c.swap?.cexAverage, c.swap?.dexAverage, c.swap?.gapPct,
-        c.swap?.grossPct, c.swap?.netUsd, c.swap?.netPct, c.swapIssue).joinToString(",") {
+        c.swap?.grossPct, c.swap?.netUsd, c.swap?.netPct, c.swapIssue, c.swap?.withdrawal?.purchased,
+        c.swap?.withdrawal?.requested, c.swap?.withdrawal?.fee,
+        c.swap?.withdrawal?.let { if (it.manual) "manual" else "API" }, c.swap?.withdrawal?.received).joinToString(",") {
             if (it !is String) it?.toString().orEmpty() else {
                 val text = it.replace('"'.toString(), "\"\"").replace(Regex("[\\p{Cntrl}]"), " ").trim()
                 val prefix = if (text.firstOrNull() in listOf('=', '+', '-', '@')) "'" else ""
@@ -63,6 +65,7 @@ fun Details(c: ScannerCoin, saved: Boolean, vm: HomeViewModel, back: () -> Unit)
                         "${c.dexName} ${price(c.dexPrice)} · Pool gap ${percent(c.gapPercent.takeIf { c.hasOpenRoute })}\n" +
                         (c.swap?.let { "${it.provider} · ${time(it.at)} · ${dollars(it.options.budget)} · Swap gap ${percent(it.gapPct)} · Est. net ${dollars(it.netUsd)}\n" }
                             ?: "Swap profit UNKNOWN\n") +
+                        (c.swap?.withdrawal?.let { "Withdrawal fee ${it.fee} · Wallet ${it.received} ${c.symbol}\n" } ?: "") +
                         "Deposit ${c.deposit} · Withdraw ${c.withdrawal}\n" +
                         "Risk ${c.risk}/100 · Indicative prices only\n${c.contractAddress}\n${c.dexUrl}"
                     launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
@@ -77,7 +80,7 @@ fun Details(c: ScannerCoin, saved: Boolean, vm: HomeViewModel, back: () -> Unit)
                 }
                 item {
                     QuoteBreakdown(c, config.quotes, stale, progress != null, c.exchange in config.exchanges) {
-                        vm.refreshQuote(c.key)
+                        vm.refreshQuote(c.key, it)
                     }
                     issue?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }

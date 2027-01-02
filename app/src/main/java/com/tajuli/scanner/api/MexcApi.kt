@@ -4,8 +4,6 @@ import com.tajuli.scanner.model.*
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.Query
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 
 interface MexcApi {
     @GET("api/v3/exchangeInfo") suspend fun exchangeInfo(): MxInfo
@@ -34,11 +32,13 @@ data class MxAsset(val coin: String?, val name: String?, val networkList: List<M
         val legacy = Exchange.MEXC.network(it.network)
         if (legacy != null && legacy != network) return@mapNotNull null
         Chain(code, it.contract, withdrawDisabled = it.withdrawEnable?.not(),
-            depositDisabled = it.depositEnable?.not())
+            depositDisabled = it.depositEnable?.not(),
+            terms = WithdrawalTerms(TokenFee.parse(it.withdrawFee), it.withdrawMin, it.withdrawMax))
     })
 }
 data class MxChain(val coin: String?, val netWork: String?, val network: String?, val contract: String?,
-                   val depositEnable: Boolean?, val withdrawEnable: Boolean?)
+                   val depositEnable: Boolean?, val withdrawEnable: Boolean?,
+                   val withdrawFee: String? = null, val withdrawMin: String? = null, val withdrawMax: String? = null)
 data class MxTicker(val symbol: String?, val lastPrice: String?, val askPrice: String?, val bidPrice: String?,
                     val openPrice: String?, val quoteVolume: String?)
 
@@ -51,39 +51,10 @@ internal suspend fun MexcApi.tickers() = prices().filterNotNull().mapNotNull { r
         change?.toString(), quoteVolume = row.quoteVolume)
 }
 
-// Optional foreground-only authorization. No credentials in Settings, logs or persistent storage.
-class MexcSession {
-    private var key: String? = null
-    private var secret: ByteArray? = null
-    val active: Boolean get() = synchronized(this) { key != null }
-
-    @Synchronized fun enable(apiKey: String, apiSecret: String) {
-        require(apiKey.isNotBlank() && apiSecret.isNotBlank())
-        clear()
-        key = apiKey
-        secret = apiSecret.toByteArray()
-    }
-
-    @Synchronized fun clear() {
-        secret?.fill(0)
-        secret = null
-        key = null
-    }
-
+class MexcSession : ReadSession() {
     internal suspend fun currencies(api: MexcApi): List<Currency> {
         val time = System.currentTimeMillis()
-        val (access, signature) = synchronized(this) {
-            val mac = Mac.getInstance("HmacSHA256")
-            mac.init(SecretKeySpec(checkNotNull(secret), "HmacSHA256"))
-            val hex = "0123456789abcdef"
-            val digest = mac.doFinal("timestamp=$time".toByteArray())
-            checkNotNull(key) to buildString {
-                for (b in digest) {
-                    append(hex[(b.toInt() and 255) shr 4])
-                    append(hex[b.toInt() and 15])
-                }
-            }
-        }
+        val (access, signature) = signed("HmacSHA256", "timestamp=$time")
         return api.networks(access, time, signature).filterNotNull().map { it.currency() }
     }
 }

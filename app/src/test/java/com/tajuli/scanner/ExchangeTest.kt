@@ -22,10 +22,10 @@ class ExchangeTest {
                 val path = request.path.orEmpty()
                 paths.add(path)
                 val json = when (path) {
-                    "/api/v2/spot/public/coins" -> """{"code":"00000","data":[{"coin":"ABC","chains":[{"chain":"ArbitrumOne","contractAddress":"$contract","withdrawable":"true","rechargeable":"true"}]}]}"""
+                    "/api/v2/spot/public/coins" -> """{"code":"00000","data":[{"coin":"ABC","chains":[{"chain":"ArbitrumOne","contractAddress":"$contract","withdrawable":"true","rechargeable":"true","withdrawFee":"1.25","extraWithdrawFee":"0.01"}]}]}"""
                     "/api/v2/spot/public/symbols" -> """{"code":"00000","data":[{"symbol":"ABCUSDT","baseCoin":"ABC","quoteCoin":"USDT","status":"online"}]}"""
                     "/api/v2/spot/market/tickers" -> """{"code":"00000","data":[{"symbol":"ABCUSDT","lastPr":"1","askPr":"1.1","bidPr":"0.9","quoteVolume":"0","change24h":"0.12"}]}"""
-                    "/v2/reference/currencies" -> """{"code":200,"data":[{"currency":"abc","chains":[{"baseChain":"ARB","contractAddress":"$contract","withdrawStatus":"allowed","depositStatus":"prohibited"}]}]}"""
+                    "/v2/reference/currencies" -> """{"code":200,"data":[{"currency":"abc","chains":[{"baseChain":"ARB","contractAddress":"$contract","withdrawStatus":"allowed","depositStatus":"prohibited","withdrawFeeType":"fixed","transactFeeWithdraw":"3.5"}]}]}"""
                     "/v1/common/symbols" -> """{"status":"ok","data":[{"symbol":"abcusdt","base-currency":"abc","quote-currency":"usdt","state":"online"}]}"""
                     "/market/tickers" -> if (broken) """{"status":"error","data":[]}""" else
                         """{"status":"ok","data":[{"symbol":"abcusdt","open":2,"close":4,"vol":550,"amount":1,"bid":3.9,"ask":4.1}]}"""
@@ -52,6 +52,8 @@ class ExchangeTest {
             val bitget = scan.coins.single { it.exchange == Exchange.BITGET }
             val htx = scan.coins.single { it.exchange == Exchange.HTX }
             assertNotEquals(bitget.key, htx.key)
+            assertEquals("2.25", bitget.terms!!.fee!!.charge(100.toBigDecimal()).toPlainString())
+            assertEquals("3.5", htx.terms!!.fee!!.charge(100.toBigDecimal()).toPlainString())
             assertEquals((2 / 1.1 - 1) * 100, bitget.gapPercent, 0.001)
             assertEquals((2 / 3.9 - 1) * 100, htx.gapPercent, 0.001)
             assertEquals(12.0, bitget.gateChange!!, 0.001)

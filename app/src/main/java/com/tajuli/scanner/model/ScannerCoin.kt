@@ -51,7 +51,8 @@ data class ScannerCoin(
     val listed: Long?, val observed: Long, val source: Exchange? = null,
     private val depositState: Transfer? = null, private val withdrawalState: Transfer? = null,
     val quoteSide: QuoteSide? = null,
-    val swap: SwapEstimate? = null, val swapIssue: String? = null
+    val swap: SwapEstimate? = null, val swapIssue: String? = null,
+    val terms: WithdrawalTerms? = null, @Transient val manualFee: String? = null
 ) {
     // Old Room snapshots only have the directional transfer field.
     val deposit get() = depositState ?: Transfer.UNKNOWN

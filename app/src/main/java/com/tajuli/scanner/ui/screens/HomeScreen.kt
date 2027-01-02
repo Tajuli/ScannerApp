@@ -79,7 +79,7 @@ fun HomeScreen(viewModel: HomeViewModel) {
                     }
                 }
                 when (page) {
-                    3 -> SettingsPanel(settings, store.mexcSession, store::configure)
+                    3 -> SettingsPanel(settings, store.mexcSession, store.gateSession, store::configure)
                     2 -> ActivityPanel(viewModel) { detail = it }
                     else -> Markets(viewModel, keys, watched, { page = 3 }) { detail = it }
                 }

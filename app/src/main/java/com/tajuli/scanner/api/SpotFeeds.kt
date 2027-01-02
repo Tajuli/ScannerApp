@@ -34,8 +34,25 @@ data class AssetRow(val coin: String?, val currency: String?, val chains: List<C
 data class ChainRow(
     val chain: String?, val baseChain: String?, val contractAddress: String?,
     val withdrawable: String?, val rechargeable: String?,
-    val withdrawStatus: String?, val depositStatus: String?
-)
+    val withdrawStatus: String?, val depositStatus: String?,
+    val withdrawFee: String? = null, val extraWithdrawFee: String? = null,
+    val minWithdrawAmount: String? = null, val withdrawMinScale: String? = null, val withdrawStep: String? = null,
+    val withdrawFeeType: String? = null, val withdrawFeeExpandType: String? = null,
+    val transactFeeWithdraw: String? = null, val transactFeeRateWithdraw: String? = null,
+    val minTransactFeeWithdraw: String? = null, val maxTransactFeeWithdraw: String? = null,
+    val minWithdrawAmt: String? = null, val maxWithdrawAmt: String? = null, val withdrawPrecision: String? = null
+) {
+    fun htxTerms(): WithdrawalTerms {
+        val fee = when {
+            withdrawFeeExpandType != null && withdrawFeeExpandType != withdrawFeeType -> null
+            withdrawFeeType == "fixed" -> TokenFee.parse(transactFeeWithdraw)
+            withdrawFeeType == "ratio" -> TokenFee.parse("0", transactFeeRateWithdraw,
+                minTransactFeeWithdraw, maxTransactFeeWithdraw)
+            else -> null
+        }
+        return WithdrawalTerms(fee, minWithdrawAmt, maxWithdrawAmt, withdrawPrecision)
+    }
+}
 data class SymbolRow(
     val symbol: String?, val status: String?, val state: String?,
     @SerializedName(value = "baseCoin", alternate = ["base-currency"]) val base: String?,
@@ -67,10 +84,12 @@ internal class SpotFeed(
         val chains = asset.chains.orEmpty().filterNotNull().map { row ->
             if (bitget) Chain(row.chain, row.contractAddress,
                 withdrawDisabled = row.withdrawable?.toBooleanStrictOrNull()?.not(),
-                depositDisabled = row.rechargeable?.toBooleanStrictOrNull()?.not())
+                depositDisabled = row.rechargeable?.toBooleanStrictOrNull()?.not(),
+                terms = WithdrawalTerms(TokenFee.parse(row.withdrawFee, row.extraWithdrawFee),
+                    row.minWithdrawAmount, precision = row.withdrawMinScale, step = row.withdrawStep))
             else Chain(row.baseChain, row.contractAddress,
                 withdrawDisabled = disabled(row.withdrawStatus),
-                depositDisabled = disabled(row.depositStatus))
+                depositDisabled = disabled(row.depositStatus), terms = row.htxTerms())
         }
         Currency(symbol, chains = chains)
     }

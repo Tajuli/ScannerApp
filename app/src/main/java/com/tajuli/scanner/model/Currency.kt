@@ -40,6 +40,7 @@ data class Chain(
     val withdrawDisabled: Boolean? = null,
 
     @SerializedName("deposit_disabled")
-    val depositDisabled: Boolean? = null
+    val depositDisabled: Boolean? = null,
+    @Transient val terms: WithdrawalTerms? = null
 
 )

@@ -127,7 +127,13 @@ fun CoinCard(coin: ScannerCoin, saved: Boolean, stale: Boolean, onToggle: () -> 
                 StarButton(saved, onToggle)
             }
             MarketPrices(coin)
-            coin.swap?.let { QuoteSummary(it) }
+            coin.swap?.let { q ->
+                q.withdrawal?.let { w ->
+                    Text("Fee (${if (w.manual) "manual" else "API"})  −${w.fee} · Receive ${w.received} ${coin.symbol}",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                QuoteSummary(q)
+            }
             coin.swapIssue?.let { Text("$it · Profit UNKNOWN", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error) }
             Row {

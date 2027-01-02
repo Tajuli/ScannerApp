@@ -17,7 +17,9 @@ data class KuResponse<T : Any>(val code: String?, val data: T?) {
 data class KuAsset(val currency: String?, val fullName: String?, val chains: List<KuChain?>?)
 data class KuChain(
     val chainId: String?, val chainName: String?, val contractAddress: String?,
-    val isDepositEnabled: Boolean?, val isWithdrawEnabled: Boolean?
+    val isDepositEnabled: Boolean?, val isWithdrawEnabled: Boolean?,
+    val withdrawalMinSize: String? = null, val maxWithdraw: String? = null,
+    val withdrawFeeRate: String? = null, val withdrawalMinFee: String? = null, val withdrawPrecision: String? = null
 )
 data class KuMarket(val symbol: String?, val baseCurrency: String?, val quoteCurrency: String?, val enableTrading: Boolean?)
 data class KuPrices(val ticker: List<KuTicker?>?)
@@ -31,7 +33,9 @@ internal suspend fun KucoinApi.assets() = currencies().checked().filterNotNull()
         val label = Exchange.KUCOIN.network(row.chainName)
         if (label != null && label != network) return@mapNotNull null
         Chain(code, row.contractAddress, withdrawDisabled = row.isWithdrawEnabled?.not(),
-            depositDisabled = row.isDepositEnabled?.not())
+            depositDisabled = row.isDepositEnabled?.not(),
+            terms = WithdrawalTerms(row.withdrawalMinFee?.let { TokenFee.parse("0", row.withdrawFeeRate, it) },
+                row.withdrawalMinSize, row.maxWithdraw, row.withdrawPrecision))
     })
 }
 

@@ -60,14 +60,14 @@ class HomeViewModel(
     private var activeScan: Job? = null
 
     fun refresh() = start(null)
-    fun refreshQuote(key: String) = start(key)
+    fun refreshQuote(key: String, manualFee: String?) = start(key, manualFee)
 
-    private fun start(key: String?) {
+    private fun start(key: String?, manualFee: String? = null) {
         if (activeScan?.isActive == true) return
         activeScan = viewModelScope.launch {
             error.value = null
             try {
-                requestScan(QuotePlan(filters.value, watch.value, key))
+                requestScan(QuotePlan(filters.value, watch.value, key, manualFee))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

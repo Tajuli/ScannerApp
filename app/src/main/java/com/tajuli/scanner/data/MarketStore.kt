@@ -17,8 +17,9 @@ class MarketStore internal constructor(private val context: Context) {
     private val db = Room.databaseBuilder(context, MarketDatabase::class.java, "markets.db").build()
     private val dao = db.dao()
     val mexcSession = MexcSession()
+    val gateSession = com.tajuli.scanner.api.GateSession()
     private val swaps by lazy { com.tajuli.scanner.repository.SwapRepository() }
-    private val engine by lazy { ScannerEngine(ScannerRepository(session = mexcSession)) }
+    private val engine by lazy { ScannerEngine(ScannerRepository(session = mexcSession, gateSession = gateSession)) }
     private val mutex = Mutex()
     private val gson = Gson()
     private val preferences = context.getSharedPreferences("scanner", Context.MODE_PRIVATE)
@@ -33,7 +34,12 @@ class MarketStore internal constructor(private val context: Context) {
     private val status = MutableStateFlow<Progress?>(null)
     val progress = status.asStateFlow()
 
-    private fun decode(json: String) = runCatching { gson.fromJson(json, ScannerCoin::class.java) }.getOrNull()
+    private fun decode(json: String) = runCatching {
+        val c = gson.fromJson(json, ScannerCoin::class.java)
+        // Legacy CEX quotes used the entire purchase and combined transfer costs in USD.
+        if (c.quoteSide == com.tajuli.scanner.model.QuoteSide.ASK && c.swap != null && c.swap.withdrawal == null)
+            c.copy(swap = null, swapIssue = "Refresh to include withdrawal fee") else c
+    }.getOrNull()
 
     fun history(id: String) = dao.history(id).map { rows ->
         rows.mapNotNull { decode(it.snapshot) }.reversed()
@@ -46,6 +52,7 @@ class MarketStore internal constructor(private val context: Context) {
     fun configure(s: Settings) {
         require(s.quotes.valid && s.exchanges.isNotEmpty() && s.gateRange.valid && s.dexRange.valid)
         if (com.tajuli.scanner.model.Exchange.MEXC !in s.exchanges) mexcSession.clear()
+        if (com.tajuli.scanner.model.Exchange.GATE !in s.exchanges) gateSession.clear()
         preferences.edit { putString("settings", gson.toJson(s)) }
         config.value = s
     }

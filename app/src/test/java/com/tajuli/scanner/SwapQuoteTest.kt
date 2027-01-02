@@ -25,7 +25,8 @@ class SwapQuoteTest {
         ScannerCoin("TEST", "Token", "TEST_USDT", network, address, "pool", "dex",
             2.0, 500.0, null, 1.9, 2.0, if (buy) 3.0 else 1.0, 50000.0, 1000.0, null,
             if (buy) 50.0 else -47.4, 80, 5, emptyList(), Transfer.OPEN, null, 1000L, exchange,
-            Transfer.OPEN, Transfer.OPEN, if (buy) QuoteSide.ASK else QuoteSide.BID)
+            Transfer.OPEN, Transfer.OPEN, if (buy) QuoteSide.ASK else QuoteSide.BID,
+            terms = WithdrawalTerms(TokenFee.parse("0")))
 
     // Exercise production Retrofit URL and JSON parsing without any external traffic.
     private fun repository(reply: (HttpUrl) -> String): SwapRepository {
@@ -72,6 +73,46 @@ class SwapQuoteTest {
         assertTrue(row.labels.contains("HOT"))
     }
 
+    @Test fun quotesWalletReceiptAndDoesNotChargeWithdrawalTwice() = runBlocking {
+        val repo = repository { url -> when (url.host) {
+            "li.quest" -> metadata(url, 6)
+            "api.gateio.ws" -> """{"asks":[["0.1","1000"]]}"""
+            else -> route(url, "115000000")
+        } }
+        val coin = market().copy(terms = WithdrawalTerms(TokenFee.parse("10")), manualFee = "999")
+        val row = repo.check(coin, QuoteOptions(100.0, 1, 0.1, 0.0, 0.0, 0.2))
+        assertEquals("990000000", calls.last().queryParameter("amountIn"))
+        val q = row.swap!!
+        assertEquals(Withdrawal("1000","1000","10","990",false), q.withdrawal)
+        assertEquals("990", q.input)
+        assertNull(row.manualFee)
+        assertEquals(0.1, q.cexAverage, 0.00001)
+        assertEquals(115.0 / 990, q.dexAverage, 0.00001)
+        assertEquals(15.0, q.gapPct, 0.00001)
+        assertEquals(14.70, q.netUsd!!, 0.00001)
+        assertTrue(csv(listOf(row)).contains("wallet_tokens"))
+        assertEquals(q, Gson().fromJson(Gson().toJson(row), ScannerCoin::class.java).swap)
+    }
+
+    @Test fun unknownFeeSkipsQuoteAndOneTimeManualFallbackUsesTokenUnits() = runBlocking {
+        val repo = repository { url -> when (url.host) {
+            "li.quest" -> metadata(url, 6)
+            "api.gateio.ws" -> """{"asks":[["1","200"]]}"""
+            else -> route(url)
+        } }
+        val c = market().copy(terms = null)
+        assertNull(repo.check(c, options).swap)
+        assertTrue(calls.isEmpty())
+        val scan = Scan(listOf(c), 1, 1, 0, 0, 1, false)
+        val row = QuotePlan(Filters(), false, c.key, "0.75").enrich(scan, Settings(quotes = options),
+            emptySet(), {}, repo::check).coins.single()
+        assertEquals("99250000", calls.last().queryParameter("amountIn"))
+        assertTrue(row.swap!!.withdrawal!!.manual)
+        assertNull(row.manualFee)
+        assertNull(repo.check(row, options).swap)
+        assertNull(Gson().fromJson("""{"transferUsd":10}""", QuoteOptions::class.java).otherUsd)
+    }
+
     @Test fun solanaReverseUsesRealBidsAndRequiresExplicitGas() = runBlocking {
         val mint = "Ab".repeat(20)
         val repo = repository { url -> when (url.host) {
@@ -80,11 +121,12 @@ class SwapQuoteTest {
                 "swapMode":"ExactIn","inAmount":"100000000","outAmount":"60000000000"}"""
             else -> """{"status":"ok","tick":{"bids":[[2,30],[1.5,100]]}}"""
         } }
-        val result = repo.check(market(Network.SOL, mint, false, Exchange.HTX), options)
+        val result = repo.check(market(Network.SOL, mint, false, Exchange.HTX).copy(terms = null), options)
         val q = result.swap!!
         assertEquals("100000000", calls.elementAt(1).queryParameter("amount"))
         assertEquals(mint, calls.elementAt(1).queryParameter("outputMint"))
         assertNull(calls.elementAt(1).queryParameter("taker"))
+        assertNull(q.withdrawal)
         assertEquals(105.0, q.proceedsUsd, 0.0)
         assertEquals(5.0, q.grossPct, 0.00001)
         assertTrue(q.gapPct < 0)
@@ -112,8 +154,9 @@ class SwapQuoteTest {
 
     @Test fun missingCostsAndRealLossAreNeverProfitSignals() {
         val c = market()
-        val quote = SwapCalculator.estimate(options.copy(transferUsd = null), true,
-            BigDecimal("50"), BigDecimal("90"), null, 0.0, "test", "USDC", 1L)
+        val quote = SwapCalculator.estimate(options.copy(otherUsd = null), true,
+            BigDecimal("50"), BigDecimal("90"), null, 0.0, "test", "USDC", 1L,
+            Withdrawal("50", "50", "0", "50", false))
         assertNull(quote.netUsd)
         val loss = c.copy(swap = quote)
         assertEquals(-10.0, loss.displayedGap, 0.0001)

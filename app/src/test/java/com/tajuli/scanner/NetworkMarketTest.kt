@@ -27,12 +27,12 @@ class NetworkMarketTest {
                     "/api/v3/exchangeInfo" -> """{"symbols":[{"baseAsset":"USDC","quoteAsset":"USDT","symbol":"USDCUSDT","status":"1","tradeSideType":1,"isSpotTradingAllowed":true,"contractAddress":"$usdc"}]}"""
                     "/api/v3/ticker/24hr" -> """[{"symbol":"USDCUSDT","lastPrice":"2","quoteVolume":"100","openPrice":"1","bidPrice":"1.99","askPrice":"2.01"}]"""
                     "/api/v3/capital/config/getall" -> """[{"coin":"USDC","networkList":[
-                        {"coin":"USDC","netWork":"MATIC","network":"Polygon(MATIC)","contract":"$address","withdrawEnable":true,"depositEnable":false},
-                        {"coin":"USDC","netWork":"BSC","contract":"$address","withdrawEnable":false,"depositEnable":true},
+                        {"coin":"USDC","netWork":"MATIC","withdrawFee":"5","network":"Polygon(MATIC)","contract":"$address","withdrawEnable":true,"depositEnable":false},
+                        {"coin":"USDC","netWork":"BSC","withdrawFee":"1","contract":"$address","withdrawEnable":false,"depositEnable":true},
                         {"coin":"USDC","netWork":"UNKNOWN","contract":"$address","withdrawEnable":true}
                     ]}]"""
                     "/api/v3/currencies" -> """{"code":"200000","data":[{"currency":"USDC","chains":[
-                        {"chainId":"bsc","chainName":"BEP20","contractAddress":"$address","isDepositEnabled":false,"isWithdrawEnabled":true},
+                        {"chainId":"bsc","chainName":"BEP20","withdrawalMinFee":"0.2","withdrawFeeRate":"0","contractAddress":"$address","isDepositEnabled":false,"isWithdrawEnabled":true},
                         {"chainId":"matic","chainName":"BEP20","contractAddress":"$address"},
                         {"chainId":"eth","contractAddress":""}
                     ]}]}"""
@@ -85,6 +85,9 @@ class NetworkMarketTest {
             assertEquals(Transfer.BLOCKED, bsc.withdrawal)
             assertEquals(Transfer.OPEN, bsc.deposit)
             val ku = markets.coins.single { it.exchange == Exchange.KUCOIN }
+            assertEquals("5", poly.terms!!.fee!!.description())
+            assertEquals("1", bsc.terms!!.fee!!.description())
+            assertEquals("0.2", ku.terms!!.fee!!.charge(100.toBigDecimal()).toPlainString())
             assertEquals(1.0, ku.dexPrice, 0.0)
             assertEquals(1.0, ku.gateChange!!, 0.0)
             assertEquals(234.0, ku.gateVolume, 0.0)
