@@ -5,6 +5,7 @@ import com.tajuli.scanner.ScannerApplication
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.tajuli.scanner.data.*
+import com.tajuli.scanner.engine.QuotePlan
 import com.tajuli.scanner.model.*
 import com.tajuli.scanner.repository.RateLimited
 import kotlinx.coroutines.*
@@ -16,7 +17,7 @@ data class Results(val rows: List<ScannerCoin> = emptyList(), val total: Int = 0
 
 class HomeViewModel(
     application: Application,
-    private val requestScan: suspend () -> Unit
+    private val requestScan: suspend (QuotePlan) -> Unit
 ) : AndroidViewModel(application) {
     constructor(application: Application) : this(application, (application as ScannerApplication).markets::refresh)
 
@@ -58,12 +59,15 @@ class HomeViewModel(
 
     private var activeScan: Job? = null
 
-    fun refresh() {
+    fun refresh() = start(null)
+    fun refreshQuote(key: String) = start(key)
+
+    private fun start(key: String?) {
         if (activeScan?.isActive == true) return
         activeScan = viewModelScope.launch {
             error.value = null
             try {
-                requestScan()
+                requestScan(QuotePlan(filters.value, watch.value, key))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

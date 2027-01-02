@@ -74,4 +74,16 @@ class MarketCardTest {
             assertEquals(setOf(Exchange.BITGET, Exchange.HTX, Exchange.MEXC, Exchange.KUCOIN), saved?.exchanges)
         }
     }
+
+    @Test fun savesQuoteSizeAndCostsWithoutFillingUnknownFees() {
+        var saved: Settings? = null
+        compose.setContent { MaterialTheme { SettingsPanel(Settings()) { saved = it } } }
+        compose.onNodeWithText("Trade size USD").performScrollTo().performTextReplacement("125")
+        compose.onNodeWithText("Quotes per refresh (0–10)").performScrollTo().performTextReplacement("11")
+        compose.onNodeWithText("Save settings").assertIsNotEnabled()
+        compose.onNodeWithText("Quotes per refresh (0–10)").performScrollTo().performTextReplacement("5")
+        compose.onNodeWithText("CEX taker fee %").performScrollTo().performTextReplacement("0.2")
+        compose.onNodeWithText("Save settings").performScrollTo().assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(QuoteOptions(125.0, 5, 0.2), saved?.quotes) }
+    }
 }

@@ -70,10 +70,11 @@ private fun quote(value: Double): String {
 @Composable
 fun MarketPrices(coin: ScannerCoin) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        val side = coin.quoteSide?.name ?: "LAST"
-        Metric("${coin.exchange.title} $side · USDT", quote(coin.referencePrice ?: coin.gatePrice),
+        val q = coin.swap
+        val side = if (q != null) "avg" else coin.quoteSide?.name ?: "LAST"
+        Metric("${coin.exchange.title} $side · USDT", quote(q?.cexAverage ?: coin.referencePrice ?: coin.gatePrice),
             Modifier.weight(1f))
-        Metric("DEX price · USD", quote(coin.dexPrice),
+        Metric(if (q == null) "DEX pool · USD" else "Swap avg · ${q.stable}", quote(q?.dexAverage ?: coin.dexPrice),
             Modifier.weight(1f))
     }
 }
@@ -113,16 +114,22 @@ fun CoinCard(coin: ScannerCoin, saved: Boolean, stale: Boolean, onToggle: () -> 
                 Column(Modifier.weight(1f)) {
                     Text(coin.pair.replace("_", "/"), style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold)
-                    Text("${coin.exchange.title} ↔ ${coin.dexName}", style = MaterialTheme.typography.bodySmall,
+                    Text("${coin.exchange.title} ↔ ${coin.swap?.provider ?: coin.dexName}", style = MaterialTheme.typography.bodySmall,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                Text(percent(coin.routeGap), color = if (coin.hasOpenRoute) trend(coin.gapPercent >= 0)
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.widthIn(max = 122.dp))
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(if (coin.swap != null) "Swap gap" else "Pool gap", style = MaterialTheme.typography.labelSmall)
+                    Text(percent(coin.routeGap), color = if (coin.hasOpenRoute) trend(coin.displayedGap >= 0)
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.widthIn(max = 122.dp))
+                }
                 StarButton(saved, onToggle)
             }
             MarketPrices(coin)
+            coin.swap?.let { QuoteSummary(it) }
+            coin.swapIssue?.let { Text("$it · Profit UNKNOWN", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error) }
             Row {
                 Metric("CEX vol · 24h", usd(coin.gateVolume), Modifier.weight(1f))
                 Metric("DEX vol · 24h", usd(coin.dexVolume24h), Modifier.weight(1f))
@@ -138,7 +145,7 @@ fun CoinCard(coin: ScannerCoin, saved: Boolean, stale: Boolean, onToggle: () -> 
             ContractRow(coin.contractAddress, fullContract)
             HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (coin.hasOpenRoute) "Score ${coin.score}  ·  Risk ${coin.risk}" else "Risk ${coin.risk}", style = MaterialTheme.typography.labelMedium,
+                Text(if (coin.hasOpenRoute) "Pool score ${coin.score}  ·  Risk ${coin.risk}" else "Risk ${coin.risk}", style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.weight(1f))
                 Text(if (stale) "SAVED" else coin.labels.joinToString(" · "), style = MaterialTheme.typography.labelSmall,
                     color = if (coin.riskLevel == Risk.HIGH) trend(false) else MaterialTheme.colorScheme.primary,

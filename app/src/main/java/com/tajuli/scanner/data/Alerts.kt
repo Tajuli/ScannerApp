@@ -1,6 +1,7 @@
 package com.tajuli.scanner.data
 
 import com.tajuli.scanner.engine.Costs
+import com.tajuli.scanner.model.QuoteOptions
 import com.tajuli.scanner.model.Exchange
 import com.tajuli.scanner.model.ScannerCoin
 import com.tajuli.scanner.model.VolumeRange
@@ -13,7 +14,8 @@ data class Settings(
     val theme: String = "System",
     val alerts: Boolean = false, val watchedOnly: Boolean = true,
     val gap: Double? = 20.0, val score: Int? = 70, val liquidityChange: Double? = null,
-    val spike: Double? = null, val costs: Costs? = null
+    val spike: Double? = null, val costs: Costs? = null,
+    val quotes: QuoteOptions = QuoteOptions()
 ) {
     val gateRange get() = VolumeRange(minVolume, maxVolume)
     val dexRange get() = VolumeRange(minDexVolume, maxDexVolume)
@@ -30,8 +32,8 @@ fun decide(s: Settings, coin: ScannerCoin, previous: ScannerCoin?, last: AlertSt
     val liquidity = same?.dexLiquidity
     val volume = same?.dexVolume24h
     val active = buildList {
-        if (s.gap != null && abs(coin.gapPercent) >= s.gap) add("gap")
-        if (s.score != null && coin.score >= s.score) add("score")
+        if (!coin.quoteLoss && coin.swapIssue == null && s.gap != null && abs(coin.displayedGap) >= s.gap) add("gap")
+        if (!coin.quoteLoss && coin.swapIssue == null && s.score != null && coin.score >= s.score) add("score")
         if (s.liquidityChange != null && liquidity != null && liquidity > 0 &&
             coin.dexLiquidity != null && abs(coin.dexLiquidity / liquidity - 1) * 100 >= s.liquidityChange)
             add("liquidity")
@@ -42,5 +44,5 @@ fun decide(s: Settings, coin: ScannerCoin, previous: ScannerCoin?, last: AlertSt
     val sent = last?.sent ?: 0L
     val notify = fresh.isNotEmpty() && (sent == 0L || coin.observed - sent >= 900_000)
     return Decision(AlertState(coin.key, active.joinToString(","), if (notify) coin.observed else sent),
-        if (notify) "${coin.exchange.title} · ${coin.symbol} · ${coin.chain.title} · ${fresh.joinToString()}" else null)
+        if (notify) "${coin.exchange.title} · ${coin.symbol} · ${coin.chain.title} · ${if (coin.swap == null) "pool" else "swap"} · ${fresh.joinToString()}" else null)
 }

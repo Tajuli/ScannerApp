@@ -50,7 +50,8 @@ data class ScannerCoin(
     val score: Int, val risk: Int, val warnings: List<String>, val transfer: Transfer,
     val listed: Long?, val observed: Long, val source: Exchange? = null,
     private val depositState: Transfer? = null, private val withdrawalState: Transfer? = null,
-    val quoteSide: QuoteSide? = null
+    val quoteSide: QuoteSide? = null,
+    val swap: SwapEstimate? = null, val swapIssue: String? = null
 ) {
     // Old Room snapshots only have the directional transfer field.
     val deposit get() = depositState ?: Transfer.UNKNOWN
@@ -61,15 +62,17 @@ data class ScannerCoin(
         QuoteSide.BID -> deposit == Transfer.OPEN && bid != null && dexPrice < bid
         null -> false
     }
-    val routeGap get() = gapPercent.takeIf { hasOpenRoute }
+    val displayedGap get() = swap?.gapPct ?: gapPercent
+    val routeGap get() = displayedGap.takeIf { hasOpenRoute }
+    val quoteLoss get() = swap?.let { (it.netUsd ?: (it.proceedsUsd - it.options.budget)) <= 0 } == true
     val referencePrice get() = when (quoteSide) {
         QuoteSide.ASK -> ask
         QuoteSide.BID -> bid
         null -> null
     }
     val routeDescription get() = when (quoteSide) {
-        QuoteSide.ASK -> "${exchange.title} → ${dexName} · Withdraw $withdrawal"
-        QuoteSide.BID -> "${dexName} → ${exchange.title} · Deposit $deposit"
+        QuoteSide.ASK -> "${exchange.title} → ${swap?.provider ?: dexName} · Withdraw $withdrawal"
+        QuoteSide.BID -> "${swap?.provider ?: dexName} → ${exchange.title} · Deposit $deposit"
         null -> "No confirmed bid/ask gap"
     }
     val exchange get() = source ?: Exchange.GATE
@@ -85,8 +88,12 @@ data class ScannerCoin(
             add("PRICE ONLY")
             return@buildList
         }
-        if (abs(gapPercent) >= 20) add("HIGH GAP")
-        add(if (score >= 70 && riskLevel != Risk.HIGH && gateVolume > 0) "HOT" else "WATCH")
+        if (quoteLoss || swapIssue != null) {
+            add(if (quoteLoss) "NO EDGE" else "UNQUOTED")
+            return@buildList
+        }
+        if (abs(displayedGap) >= 20) add("HIGH GAP")
+        add(if ((swap?.netUsd ?: 0.0) > 0 && score >= 70 && riskLevel != Risk.HIGH && gateVolume > 0) "HOT" else "WATCH")
     }
     val ratio get() = dexVolume24h?.takeIf { it > 0 }?.let { dexLiquidity?.div(it) }?.takeIf { it.isFinite() }
     val dexUrl get() = "https://dexscreener.com/${chain.slug}/$pairAddress"
@@ -95,7 +102,7 @@ data class ScannerCoin(
 }
 
 enum class Order(val title: String) {
-    SCORE("Top score"), GAP("Highest gap"), LOW("Lowest gap"), LIQUIDITY("Liquidity"),
+    SWAP("Swap gap"), NET("Net profit"), SCORE("Top score"), GAP("Highest gap"), LOW("Lowest gap"), LIQUIDITY("Liquidity"),
     GATE("CEX volume"), DEX("DEX volume"), NAME("A to Z"), LISTED("Newest listing")
 }
 
@@ -129,9 +136,11 @@ data class Filters(
         val gateLimits = gateRange
         val dexLimits = dexRange
         val comparator = when (order) {
+            Order.NET -> compareByDescending<ScannerCoin> { it.swap?.netUsd }
+            Order.SWAP -> compareByDescending { it.swap?.gapPct }
             Order.SCORE -> compareByDescending<ScannerCoin> { it.score }
-            Order.GAP -> compareByDescending { it.gapPercent }
-            Order.LOW -> compareBy { it.gapPercent }
+            Order.GAP -> compareByDescending { it.displayedGap }
+            Order.LOW -> compareBy { it.displayedGap }
             Order.LIQUIDITY -> compareByDescending { it.dexLiquidity }
             Order.GATE -> compareByDescending { it.gateVolume }
             Order.DEX -> compareByDescending { it.dexVolume24h }
@@ -142,7 +151,7 @@ data class Filters(
             (!requireRoute || c.hasOpenRoute) &&
                 (chain == null || c.chain == chain) && (risk == null || risk == c.riskLevel) &&
                 c.dexName.contains(dex.trim(), true) && c.score >= score &&
-                (minimum == null || c.gapPercent >= minimum) && (maximum == null || c.gapPercent <= maximum) &&
+                (minimum == null || c.displayedGap >= minimum) && (maximum == null || c.displayedGap <= maximum) &&
                 (liquidity == null || (c.dexLiquidity ?: -1.0) >= liquidity) &&
                 gateLimits.accepts(c.gateVolume) && dexLimits.accepts(c.dexVolume24h) &&
                 (query.isEmpty() || listOf(c.pair, c.exchange.title, c.name, c.chain.slug, c.chain.title, c.dexName,

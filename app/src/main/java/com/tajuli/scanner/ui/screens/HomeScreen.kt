@@ -133,11 +133,19 @@ private fun Markets(vm: HomeViewModel, keys: Set<String>, watch: Boolean, settin
                 Text("${current?.scanned ?: 0} scanned   ·   ${result.rows.size} of ${result.total} ${if (watch) "saved" else "matched"}",
                     style = MaterialTheme.typography.titleSmall)
                 Text(when {
+                    p?.quoting == true -> "Checking swap quotes  ${p.done} / ${p.total}"
                     p != null && p.total > 0 -> "Checking DEX contracts  ${p.done} / ${p.total}"
                     p != null -> "Loading spot markets…"
                     current != null -> "Last scan  ${time(current.updated)}"
                     else -> "No completed scan"
                 }, style = MaterialTheme.typography.bodySmall)
+                if (current != null && p == null) {
+                    val stats = remember(current) {
+                        current.coins.count { it.swap != null } to current.coins.count { it.swapIssue != null }
+                    }
+                    Text("Swap quotes · ${stats.first} received · ${stats.second} unavailable",
+                        style = MaterialTheme.typography.bodySmall)
+                }
                 if (result.priceOnly > 0 && f.requiresRoute(watch)) {
                     Text("${result.priceOnly} price-only matches hidden · no confirmed transfer or bid/ask gap",
                         style = MaterialTheme.typography.bodySmall)

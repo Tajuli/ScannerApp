@@ -7,7 +7,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 
-data class Progress(val done: Int = 0, val total: Int = 0)
+data class Progress(val done: Int = 0, val total: Int = 0, val quoting: Boolean = false)
 data class Scan(
     val coins: List<ScannerCoin>, val scanned: Int, val candidates: Int, val ambiguous: Int,
     val failed: Int, val updated: Long, val limited: Boolean,

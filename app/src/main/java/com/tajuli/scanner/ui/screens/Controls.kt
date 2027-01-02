@@ -18,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.tajuli.scanner.data.*
-import com.tajuli.scanner.engine.Costs
 import com.tajuli.scanner.model.*
 
 @Composable
@@ -168,21 +167,25 @@ fun SettingsPanel(initial: Settings, mexc: com.tajuli.scanner.api.MexcSession? =
         val change = fields.number("Liquidity change %", initial.liquidityChange, min = 0.01)
         val spike = fields.number("DEX 24h volume multiple (>1)", initial.spike, min = 1.000001)
         HorizontalDivider()
-        Text("Spread assumptions", style = MaterialTheme.typography.titleMedium)
-        Text("Supply all four values to estimate a spread, or leave all blank. Use your own fee and slippage estimates.",
+        Text("Swap quotes", style = MaterialTheme.typography.titleMedium)
+        Text("Refresh checks up to the first selected number of matching routes. Use 0 for Details only. Net profit needs every cost. Enter 0 only for known zero costs.",
             style = MaterialTheme.typography.bodySmall)
-        val size = fields.number("Trade size USD", initial.costs?.size, min = 0.01)
-        val fee = fields.number("Total trading fees %", initial.costs?.feesPercent, max = 100.0)
-        val slip = fields.number("Total slippage %", initial.costs?.slippagePercent, max = 100.0)
-        val network = fields.number("Withdrawal + network USD", initial.costs?.networkUsd)
-        val costs = if (size != null && fee != null && slip != null && network != null)
-            Costs(size, fee, slip, network) else null
+        val q = initial.quotes
+        val size = fields.number("Trade size USD", q.budget, min = 0.01, max = 1_000_000.0)
+        val count = fields.number("Quotes per refresh (0–10)", q.count, max = 10.0, integer = true)
+        val fee = fields.number("CEX taker fee %", q.takerPct, max = 99.99)
+        val slip = fields.number("Slippage buffer %", q.bufferPct, max = 99.99)
+        val transfer = fields.number("Withdrawal + other costs USD", q.transferUsd, max = 1_000_000.0)
+        val gas = fields.number("Swap gas override USD", q.gasOverride, max = 1_000_000.0)
+        Text("Costs apply to all routes. Exclude swap gas and embedded swap fees from other costs. Leave gas blank for KyberSwap’s estimate. Solana needs a gas override. Recheck assumptions per route.",
+            style = MaterialTheme.typography.bodySmall)
+        val options = QuoteOptions(size ?: 0.0, count?.toInt() ?: -1, fee, slip, transfer, gas)
         val valid = draft.exchanges.isNotEmpty() && validRange && validDexRange && fields.errors.values.none { it } &&
-            (costs != null || listOfNotNull(size, fee, slip, network).isEmpty()) &&
+            options.valid &&
             (!draft.alerts || listOfNotNull(gap, score, change, spike).isNotEmpty())
         val result = draft.copy(minVolume = floor, maxVolume = cap, minDexVolume = dexMin, maxDexVolume = dexMax,
             gap = gap, score = score?.toInt(),
-            liquidityChange = change, spike = spike, costs = costs)
+            liquidityChange = change, spike = spike, quotes = options)
         if (!valid) Text("Check the values, active rules and spread fields.", color = MaterialTheme.colorScheme.error)
         Button({ save(result); saved = true }, Modifier.fillMaxWidth(), enabled = valid) {
             Text(if (saved && result == initial) "Saved" else "Save settings")

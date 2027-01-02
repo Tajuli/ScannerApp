@@ -4,7 +4,7 @@ A read-only Kotlin and Material 3 scanner for Android 7.0 or later. No required 
 
 ## Start scanning
 
-Tap **Refresh** on Scan or Watchlist to request market data. Opening or resuming the app shows the last local snapshot. Changing settings, navigating, pulling down and returning from other apps never start a scan.
+Tap **Refresh** on Scan, Watchlist or Details to request market data. Opening or resuming the app shows the last local snapshot. Changing settings, navigating, pulling down and returning from other apps never start a scan.
 
 In **Settings → Spot exchanges**, select one or more of Gate.io (default), Bitget, HTX, MEXC and KuCoin. Set optional minimum and maximum 24h volumes separately for CEX markets (USDT) and the selected DEX pool (USD). Tap **Save settings**, then **Refresh** on Scan or Watchlist. Each blank field leaves that side unrestricted. Both ends are inclusive. A maximum of 0 selects only reported zeros. When a DEX limit is active, unknown DEX volume does not qualify. Saved limits apply to Scan and alerts. Wider limits and more exchanges can increase scan time.
 
@@ -17,6 +17,15 @@ In **Settings → Spot exchanges**, select one or more of Gate.io (default), Bit
 - Tap a card for the contract, pool, external links, quote time, bid/ask, assumptions, risks and charts. **Activity** includes the five highest gaps and recent scans including watchlist matches. Room keeps up to 60 scans and separate favorite snapshots. Charts only compare the same pool and require at least two real samples.
 - Only a manual refresh evaluates alerts. No periodic worker or timer runs. If a request fails, tap **Refresh** again to retry.
 - Alerts can be limited to the watchlist. A new threshold crossing (including a first qualifying observation) can notify once, with a 15-minute cooldown per exchange and token. Liquidity changes use absolute percentage. Volume spikes compare rolling DEX 24h volume with its previous observation. Zero baselines and changes of pool do not trigger those two rules. Android 13+ requires notification permission.
+
+## Amount-specific swap quotes
+
+- **Settings → Swap quotes** starts at 100 USD and up to three routes per manual scan. Set 0–10. The scanner first screens same-chain open routes using pool gaps and the current filters. It quotes the first matches in the selected order, using highest pool gap as the starting order for Net profit and Swap gap. Watchlist refresh prioritizes saved rows. The Refresh button in Details rescans and quotes the selected contract only. No orders, approvals, transaction submission or wallet access.
+- On EVM networks KyberSwap routes provide exact-input output amounts. On Solana Jupiter order is queried without a taker. LI.FI supplies decimals only when network ID and contract match. Settlement uses native USDC or Binance-Peg USDT on BNB Smart Chain, assumed at USD parity. Swapping an asset to itself is skipped. A quote can route through other pools on that same chain. Providers receive chain, token and/or amount. No CEX credentials are passed to the swap services.
+- For CEX purchases, walk asks with the budget, round the acquired quantity down to token precision and quote that exact input. For DEX purchases, quote the stablecoin budget then sell the entire output across CEX bids. If the returned book cannot fill the amount, the swap estimate is unavailable. Per-service pacing, two concurrent routes and a 12-second timeout per route bound the additional traffic.
+- Swap gap is 100 × (average DEX price / average CEX price − 1). Gross return is 100 × (proceeds / budget − 1) in the screened direction. A negative gap can correspond to a positive reverse return. The DEX output already reflects route fees and price impact. The original pool score and pool gap remain available. Unchecked or failed routes retain a labeled pool comparison only. Historical quotes are snapshots.
+- Estimated net USD subtracts budget, CEX taker cost on the CEX notional, a slippage buffer on proceeds, withdrawal and other USD costs, and swap gas. Supply the first three cost assumptions in Settings. A manual gas value replaces the provider estimate and is required for Solana. Blank required costs leave net UNKNOWN. Legacy combined fee assumptions are not applied to swap quotes. All assumptions apply to every route, so check them for the selected exchange and network. Include approval, transfer, extra L1 costs and any token-denominated withdrawal charges as USD estimates if applicable. The model does not simulate deducted token quantities, transfer delays, transfer taxes, minimums, lot sizes or stablecoin depegs.
+- **Net profit** and **Swap gap** sort quoted results first. Alerts identify pool or swap comparisons. Failed quotes and quoted losses suppress gap and score alerts. Volume and liquidity alerts use pool observations.
 
 ## Same-chain comparisons and transfers
 
@@ -34,7 +43,7 @@ The [Gate spot API](https://www.gate.com/docs/developers/apiv4/en/) provides /sp
 
 [DexScreener](https://docs.dexscreener.com/api/reference) is queried via /tokens/v1/{chain}/{addresses}, with up to 30 per request, at most three requests in a wave and a 260 ms minimum interval between request starts. Transient errors retry twice with backoff. HTTP 429 pauses the affected origin. The scanner uses Ethereum, BNB Smart Chain, Base, Solana, Arbitrum, Polygon, Optimism and Avalanche mappings. Tokens without a known chain and usable address are excluded. EVM addresses compare case-insensitively and Solana is case-sensitive. Multiple symbols on the same exchange sharing one identity are excluded. Only matching DEX base tokens count. Results use the highest reported USD liquidity among returned pools, breaking ties by 24h volume. The upstream batch response may omit pools.
 
-Signed gap = 100 × (DEX USD / CEX reference USDT − 1), assuming 1 USDT ≈ 1 USD. Use ask when DEX is above ask, and bid when DEX is below bid. No route gap is shown inside the spread. This is a signed price comparison before costs, not a realized return. The optional cost scenario uses DEX / CEX ask for positive gaps or CEX bid / DEX for negative gaps. Subtract the total fee and slippage percentage points and 100 × fixed USD cost / size. No estimate is shown without inputs, a relevant open CEX transfer route, liquidity and a quote. Order depth, pool impact, stale trades, taxes, denomination changes, deposit delays and actual fills remain uncertain.
+Signed gap = 100 × (DEX USD / CEX reference USDT − 1), assuming 1 USDT ≈ 1 USD. Use ask when DEX is above ask, and bid when DEX is below bid. No route gap is shown inside the spread. This is a signed price comparison before costs, not a realized return. Order depth, pool impact, stale trades, taxes, denomination changes, deposit delays and actual fills remain uncertain.
 
 Opportunity points before rounding and clamping to 0–100 are
 
@@ -44,7 +53,7 @@ Opportunity points before rounding and clamping to 0–100 are
 - Up to 20 from DEX volume / 5000
 - Subtract 0.4 × risk
 
-Risk is a heuristic capped at 100. Low (<10,000 USD) or unknown liquidity adds 35, absent or zero DEX volume 15, turnover above 20× liquidity 30, zero CEX volume 30, absolute gap ≥80% 35, blocked or delayed transfer 60 (unknown 15), Gate special treatment 30 and different DEX base symbol 60. Lower is below 30, elevated starts at 30 and high starts at 60. HIGH GAP starts at 20% absolute gap. HOT requires 70 points, positive CEX volume, an open route and risk below 60. WATCH covers the other results.
+Risk is a heuristic capped at 100. Low (<10,000 USD) or unknown liquidity adds 35, absent or zero DEX volume 15, turnover above 20× liquidity 30, zero CEX volume 30, absolute gap ≥80% 35, blocked or delayed transfer 60 (unknown 15), Gate special treatment 30 and different DEX base symbol 60. Lower is below 30, elevated starts at 30 and high starts at 60. HIGH GAP starts at 20% absolute gap. HOT requires positive estimated net, 70 points, positive CEX volume, an open route and risk below 60. WATCH covers the other results.
 
 Chain and contract matching cannot verify a token's safety. Honeypot behavior, taxes, LP locks, holder concentration and contract audit status remain UNKNOWN. No external security service receives your watchlist. The public market providers see requests including token addresses.
 

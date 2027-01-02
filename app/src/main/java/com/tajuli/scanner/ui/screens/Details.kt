@@ -18,17 +18,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.tajuli.scanner.engine.OpportunityCalculator
 import com.tajuli.scanner.model.*
 import com.tajuli.scanner.ui.components.*
 import com.tajuli.scanner.viewmodel.HomeViewModel
 import java.util.Locale
 
 fun csv(rows: List<ScannerCoin>) = buildString {
-    appendLine("epoch_ms,cex,pair,chain,contract,pool,dex,cex_last_usdt,dex_usd,gap_pct,cex_24h,dex_24h,liquidity,score,risk,deposit,withdrawal,cex_side,cex_quote_usdt")
+    appendLine("epoch_ms,cex,pair,chain,contract,pool,dex,cex_last_usdt,dex_usd,gap_pct,cex_24h,dex_24h,liquidity,score,risk,deposit,withdrawal,cex_side,cex_quote_usdt,pool_gap_pct,swap_provider,swap_time,swap_budget_usd,swap_stable,swap_input,swap_output,cex_average,swap_average,swap_gap_pct,gross_pct,net_usd,net_pct,quote_error")
     for (c in rows) appendLine(listOf(c.observed, c.exchange.title, c.pair, c.chain.slug, c.contractAddress, c.pairAddress,
         c.dexName, c.gatePrice, c.dexPrice, c.routeGap, c.gateVolume, c.dexVolume24h, c.dexLiquidity,
-        c.score.takeIf { c.hasOpenRoute }, c.risk, c.deposit, c.withdrawal, c.quoteSide, c.referencePrice).joinToString(",") {
+        c.score.takeIf { c.hasOpenRoute }, c.risk, c.deposit, c.withdrawal, c.quoteSide, c.referencePrice,
+        c.gapPercent.takeIf { c.hasOpenRoute }, c.swap?.provider, c.swap?.at, c.swap?.options?.budget, c.swap?.stable,
+        c.swap?.input, c.swap?.output, c.swap?.cexAverage, c.swap?.dexAverage, c.swap?.gapPct,
+        c.swap?.grossPct, c.swap?.netUsd, c.swap?.netPct, c.swapIssue).joinToString(",") {
             if (it !is String) it?.toString().orEmpty() else {
                 val text = it.replace('"'.toString(), "\"\"").replace(Regex("[\\p{Cntrl}]"), " ").trim()
                 val prefix = if (text.firstOrNull() in listOf('=', '+', '-', '@')) "'" else ""
@@ -44,7 +46,8 @@ fun Details(c: ScannerCoin, saved: Boolean, vm: HomeViewModel, back: () -> Unit)
     val config by vm.store.settings.collectAsStateWithLifecycle()
     val current by vm.store.scan.collectAsStateWithLifecycle()
     val issue by vm.error.collectAsStateWithLifecycle()
-    val estimate = config.costs?.let { OpportunityCalculator.estimate(c, it) }
+    val progress by vm.store.progress.collectAsStateWithLifecycle()
+    val stale = c.observed != current?.updated || issue != null || c.exchange !in config.exchanges
     fun launch(intent: Intent) {
         runCatching { context.startActivity(intent) }.onFailure {
             Toast.makeText(context, "No compatible app found", Toast.LENGTH_SHORT).show()
@@ -57,7 +60,9 @@ fun Details(c: ScannerCoin, saved: Boolean, vm: HomeViewModel, back: () -> Unit)
                 Text(c.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 IconButton({
                     val text = "${c.pair} · ${c.chain.title} · ${time(c.observed)}\n${c.exchange.title} ${c.quoteSide?.name ?: "LAST"} ${price(c.referencePrice ?: c.gatePrice)} · " +
-                        "${c.dexName} ${price(c.dexPrice)} · Gap ${percent(c.routeGap)}\n" +
+                        "${c.dexName} ${price(c.dexPrice)} · Pool gap ${percent(c.gapPercent.takeIf { c.hasOpenRoute })}\n" +
+                        (c.swap?.let { "${it.provider} · ${time(it.at)} · ${dollars(it.options.budget)} · Swap gap ${percent(it.gapPct)} · Est. net ${dollars(it.netUsd)}\n" }
+                            ?: "Swap profit UNKNOWN\n") +
                         "Deposit ${c.deposit} · Withdraw ${c.withdrawal}\n" +
                         "Risk ${c.risk}/100 · Indicative prices only\n${c.contractAddress}\n${c.dexUrl}"
                     launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
@@ -66,13 +71,19 @@ fun Details(c: ScannerCoin, saved: Boolean, vm: HomeViewModel, back: () -> Unit)
             }
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
-                    CoinCard(c, saved, c.observed != current?.updated || issue != null || c.exchange !in config.exchanges, { vm.toggle(c) }, fullContract = true) {
+                    CoinCard(c, saved, stale, { vm.toggle(c) }, fullContract = true) {
                         launch(Intent(Intent.ACTION_VIEW, c.dexUrl.toUri()))
                     }
                 }
                 item {
+                    QuoteBreakdown(c, config.quotes, stale, progress != null, c.exchange in config.exchanges) {
+                        vm.refreshQuote(c.key)
+                    }
+                    issue?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+                item {
                     Text("Observed ${time(c.observed)}", style = MaterialTheme.typography.bodySmall)
-                    Metric("Pool · ${c.dexName}", c.pairAddress)
+                    Metric("Pool · ${c.dexName} · ${price(c.dexPrice)}", c.pairAddress)
                     Row {
                         listOf(c.exchange.title to c.marketUrl, "DexScreener" to c.dexUrl, "Explorer" to c.explorerUrl)
                             .forEach { (name, url) ->
@@ -94,10 +105,7 @@ fun Details(c: ScannerCoin, saved: Boolean, vm: HomeViewModel, back: () -> Unit)
                     Text("${c.exchange.title} 24h change ${percent(c.gateChange)}")
                     Text("Liquidity / DEX volume  ${c.ratio?.let { "%.3g×".format(Locale.US, it) } ?: "UNKNOWN"}")
                     c.listed?.let { Text("${c.exchange.title} buying opened ${time(it * 1000)}") }
-                    Text(if (estimate != null) "Estimated after costs  ${percent(estimate)}"
-                        else "After costs UNKNOWN · needs cost settings, open transfer, quote and liquidity.",
-                        fontWeight = FontWeight.SemiBold)
-                    Text("Gap compares the DEX pool price with the CEX ask when buying there or bid when selling there. USDT ≈ USD is assumed. Pool prices are indicative. Check the swap quote, fees, limits and transfer status.",
+                    Text("Pool gap compares the DEX pool price with the CEX ask when buying there or bid when selling there. USDT ≈ USD is assumed. Pool prices are indicative. Check the swap quote, fees, limits and transfer status.",
                         style = MaterialTheme.typography.bodySmall)
                 }
                 item {
@@ -168,7 +176,7 @@ fun ActivityPanel(vm: HomeViewModel, open: (ScannerCoin) -> Unit) {
     val scan by vm.store.scan.collectAsStateWithLifecycle()
     val config by vm.store.settings.collectAsStateWithLifecycle()
     val top = remember(scan, config) {
-        scan?.coins.orEmpty().filter { config.matches(it) && it.hasOpenRoute }.sortedByDescending { it.gapPercent }.take(5)
+        scan?.coins.orEmpty().filter { config.matches(it) && it.hasOpenRoute }.sortedByDescending { it.displayedGap }.take(5)
     }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -182,7 +190,7 @@ fun ActivityPanel(vm: HomeViewModel, open: (ScannerCoin) -> Unit) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row {
                         Text("${c.symbol} · ${c.chain.title}", Modifier.weight(1f))
-                        Text("${percent(c.routeGap)} · Score ${c.score}")
+                        Text("${if (c.swap == null) "Pool" else "Swap"} ${percent(c.routeGap)}")
                     }
                     MarketPrices(c)
                 }

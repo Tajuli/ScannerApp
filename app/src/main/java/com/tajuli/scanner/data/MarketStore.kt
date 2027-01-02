@@ -17,6 +17,7 @@ class MarketStore internal constructor(private val context: Context) {
     private val db = Room.databaseBuilder(context, MarketDatabase::class.java, "markets.db").build()
     private val dao = db.dao()
     val mexcSession = MexcSession()
+    private val swaps by lazy { com.tajuli.scanner.repository.SwapRepository() }
     private val engine by lazy { ScannerEngine(ScannerRepository(session = mexcSession)) }
     private val mutex = Mutex()
     private val gson = Gson()
@@ -43,7 +44,7 @@ class MarketStore internal constructor(private val context: Context) {
     }
 
     fun configure(s: Settings) {
-        require(s.exchanges.isNotEmpty() && s.gateRange.valid && s.dexRange.valid)
+        require(s.quotes.valid && s.exchanges.isNotEmpty() && s.gateRange.valid && s.dexRange.valid)
         if (com.tajuli.scanner.model.Exchange.MEXC !in s.exchanges) mexcSession.clear()
         preferences.edit { putString("settings", gson.toJson(s)) }
         config.value = s
@@ -55,14 +56,16 @@ class MarketStore internal constructor(private val context: Context) {
         result.compareAndSet(null, Scan(rows, record.scanned, rows.size, 0, record.failed, record.time, false))
     }
 
-    suspend fun refresh() = withContext(Dispatchers.IO) {
+    suspend fun refresh(plan: QuotePlan) = withContext(Dispatchers.IO) {
         if (!mutex.tryLock()) return@withContext
         try {
             status.value = Progress()
             val favorites = dao.keys().toSet()
             val request = config.value
             val range = request.gateRange
-            val snapshot = engine.scan(range.max, favorites, range.min, request.exchanges) { status.value = it }
+            val retained = plan.preferred?.let { favorites + it } ?: favorites
+            val screen = engine.scan(range.max, retained, range.min, request.exchanges) { status.value = it }
+            val snapshot = plan.enrich(screen, request, favorites, { status.value = it }, swaps::check)
             ensureActive()
             val s = config.value
             val rows = snapshot.coins.map { Sample(it.key, snapshot.updated, gson.toJson(it)) }
